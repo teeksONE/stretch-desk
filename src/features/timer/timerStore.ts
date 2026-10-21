@@ -9,6 +9,16 @@ export type Phase = "idle" | "working" | "break";
 
 export type Workspace = "seated" | "standing-ok";
 
+// One entry per break the user reached. `completed` is true when they saw it
+// through (Done), false when they Skipped. Skipped breaks are kept for honesty
+// but don't count toward streaks or minutes moved.
+export interface BreakRecord {
+  at: string; // ISO timestamp
+  category: Category;
+  minutes: number; // scheduled break length, in minutes
+  completed: boolean;
+}
+
 export interface Profile {
   areasOfFocus: UserBodyArea[];
   skillLevel: SkillLevel;
@@ -35,6 +45,7 @@ interface TimerState {
   category: Category;
   warningLeadTime: number;
   profile: Profile;
+  history: BreakRecord[];
 
   setWorkDuration: (s: number) => void;
   setBreakDuration: (s: number) => void;
@@ -52,7 +63,7 @@ interface TimerState {
 
   start: () => void;
   stop: () => void;
-  endBreak: () => void;
+  endBreak: (completed?: boolean) => void;
   tick: () => void;
 }
 
@@ -61,11 +72,12 @@ export const useTimer = create<TimerState>()(
     (set, get) => ({
       phase: "idle",
       secondsRemaining: 0,
-      workDuration: 20, // Change to 10 for testing
-      breakDuration: 5 * 60, // Change to 20 for testing
+      workDuration: 25 * 60,
+      breakDuration: 5 * 60,
       category: "stretch",
       warningLeadTime: 10,
       profile: DEFAULT_PROFILE,
+      history: [],
 
       setWorkDuration: (s) => set({ workDuration: s }),
       setBreakDuration: (s) => set({ breakDuration: s }),
@@ -104,11 +116,32 @@ export const useTimer = create<TimerState>()(
         set({ phase: "idle", secondsRemaining: 0 });
         invoke("dismiss_break").catch(() => {});
       },
-      endBreak: () => {
-        // Called when user clicks Done on the break overlay.
-        // Return to idle so the user can adjust settings before the next cycle.
-        set({ phase: "idle", secondsRemaining: 0 });
-        invoke("dismiss_break").catch(() => {});
+      endBreak: (completed = true) => {
+        // Called when the break overlay closes (Done or Skip). Log the break,
+        // then return to idle so the user can adjust settings before the next
+        // cycle. The break window closes itself via finish_break in Rust.
+        //
+        // Only log while actually in the break phase — this makes the handler
+        // idempotent if the break-finished event is ever delivered twice, and
+        // prevents phantom records if the event arrives after Stop or after
+        // the main webview reloaded (phase is not persisted).
+        const { category, breakDuration, phase } = get();
+        if (phase !== "break") {
+          set({ phase: "idle", secondsRemaining: 0 });
+          return;
+        }
+        const record: BreakRecord = {
+          at: new Date().toISOString(),
+          category,
+          minutes: Math.round(breakDuration / 60),
+          completed,
+        };
+        set((s) => ({
+          phase: "idle",
+          secondsRemaining: 0,
+          // Cap history so localStorage can't grow without bound.
+          history: [...s.history, record].slice(-500),
+        }));
       },
 
       tick: () => {
@@ -153,7 +186,24 @@ export const useTimer = create<TimerState>()(
     }),
     {
       name: "stretch-desk:timer-v1",
-      version: 1,
+      version: 2,
+      migrate: (persisted, version) => {
+        // v0.4.x dev builds shipped with a 20-second workDuration testing
+        // default, which testers now have *persisted*. Fixing the source
+        // default doesn't reach them — rehydration would restore the stale
+        // value. Any sub-minute duration can only be that leftover, so reset
+        // it to the real default.
+        const s = persisted as Partial<TimerState>;
+        if (version < 2) {
+          if (typeof s.workDuration === "number" && s.workDuration < 60) {
+            s.workDuration = 25 * 60;
+          }
+          if (typeof s.breakDuration === "number" && s.breakDuration < 60) {
+            s.breakDuration = 5 * 60;
+          }
+        }
+        return s;
+      },
       storage: createJSONStorage(() => localStorage),
       // Only persist user-facing settings. phase/secondsRemaining are
       // session-scoped — resuming a break that "fired" hours ago is wrong.
@@ -163,6 +213,7 @@ export const useTimer = create<TimerState>()(
         category: state.category,
         warningLeadTime: state.warningLeadTime,
         profile: state.profile,
+        history: state.history,
       }),
     },
   ),

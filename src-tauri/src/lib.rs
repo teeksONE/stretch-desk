@@ -1,4 +1,8 @@
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
 fn close_warning(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("warning") {
@@ -11,6 +15,17 @@ fn restore_main(app: &tauri::AppHandle) {
         let _ = main.show();
         let _ = main.set_focus();
     }
+}
+
+// Tray-initiated restore. Refuses while a break overlay is up: the main window
+// is hidden during breaks precisely so Stop can't bypass the anti-skip lockout,
+// and the tray must not reopen that loophole. Instead, refocus the break.
+fn restore_main_from_tray(app: &tauri::AppHandle) {
+    if let Some(break_window) = app.get_webview_window("break") {
+        let _ = break_window.set_focus();
+        return;
+    }
+    restore_main(app);
 }
 
 // Returns the (x, y, w, h) of the monitor the cursor is currently on,
@@ -101,12 +116,13 @@ async fn dismiss_break(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn finish_break(app: tauri::AppHandle) -> Result<(), String> {
+async fn finish_break(app: tauri::AppHandle, completed: bool) -> Result<(), String> {
     // Called when the user completes or skips a break.
     // Closes the break window AND notifies the main window
-    // so the timer store can return to idle.
+    // so the timer store can log the break and return to idle.
+    // `completed` is true on Done, false on Skip.
     if let Some(main) = app.get_webview_window("main") {
-        let _ = main.emit("break-finished", ());
+        let _ = main.emit("break-finished", completed);
     }
     if let Some(w) = app.get_webview_window("break") {
         w.close().map_err(|e| e.to_string())?;
@@ -161,6 +177,10 @@ async fn close_warning_pill(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .invoke_handler(tauri::generate_handler![
             show_break_overlay,
             dismiss_break,
@@ -168,6 +188,47 @@ pub fn run() {
             show_warning_pill,
             close_warning_pill
         ])
+        .setup(|app| {
+            // Menu-bar tray: the app is meant to live in the background and keep
+            // the timer running, so it stays resident even when the main window
+            // is closed. Left-click reopens the timer; the menu offers Show/Quit.
+            let show = MenuItem::with_id(app, "show", "Open Stretch Desk", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &quit])?;
+
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Stretch Desk")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => restore_main_from_tray(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        restore_main_from_tray(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window hides it to the tray instead of quitting,
+            // so the work/break timer keeps running in the background.
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

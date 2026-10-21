@@ -7,6 +7,7 @@ import {
   type SkillLevel,
 } from "../../content/library";
 import { libraryEquipmentSatisfied } from "../../content/equipment";
+import { mediaFor } from "../../content/media";
 import {
   MOVE_ROUTINES,
   MEDITATE_ROUTINES,
@@ -17,6 +18,10 @@ export type RoutineStep = {
   name: string;
   durationSeconds: number;
   instruction: string;
+  // Path to a demonstration image/video for this movement. Absent/null until the
+  // professionally-produced media is authored (and always absent for Move/Meditate
+  // activity prompts). The break overlay renders a placeholder frame when unset.
+  media?: string | null;
 };
 
 const SKILL_RANK: Record<SkillLevel, number> = {
@@ -143,6 +148,7 @@ function libraryItemToStep(
     name: item.name,
     durationSeconds: dur,
     instruction,
+    media: mediaFor(item.name),
   };
 }
 

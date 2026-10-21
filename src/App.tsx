@@ -22,8 +22,9 @@ function App() {
   }, [tick]);
 
   useEffect(() => {
-    const unlisten = listen("break-finished", () => {
-      endBreak();
+    const unlisten = listen<boolean>("break-finished", (event) => {
+      // Payload is `true` when the user completed the break, `false` on Skip.
+      endBreak(event.payload ?? true);
     });
     return () => {
       unlisten.then((fn) => fn());

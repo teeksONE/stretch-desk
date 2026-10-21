@@ -1,11 +1,30 @@
 import { useNavigate } from "react-router-dom";
 import { useTimer, type Workspace } from "../features/timer/timerStore";
+import { computeStats } from "../features/timer/stats";
 import {
   USER_AREA_LABELS,
   type SkillLevel,
   type UserBodyArea,
 } from "../content/library";
 import { EQUIPMENT_OPTIONS } from "../content/equipment";
+
+function StatTile({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface px-3 py-4">
+      <div className="text-2xl font-semibold tabular-nums text-text">{value}</div>
+      <div className="mt-1 text-center text-[11px] uppercase tracking-wide text-muted">
+        {label}
+      </div>
+    </div>
+  );
+}
+
+function formatMinutes(total: number): string {
+  if (total < 60) return `${total}m`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
 
 const USER_AREA_ROWS: UserBodyArea[][] = [
   ["neck"],
@@ -43,6 +62,8 @@ export default function Profile() {
   const setProfileEquipment = useTimer((s) => s.setProfileEquipment);
   const toggleProfileEquipment = useTimer((s) => s.toggleProfileEquipment);
   const resetOnboarding = useTimer((s) => s.resetOnboarding);
+  const history = useTimer((s) => s.history);
+  const stats = computeStats(history);
 
   const toggleArea = (a: UserBodyArea) => {
     const next = profile.areasOfFocus.includes(a)
@@ -68,6 +89,26 @@ export default function Profile() {
         >
           Re-take onboarding
         </button>
+      </div>
+
+      <div>
+        <div className="text-sm uppercase tracking-widest text-muted mb-3">
+          Your progress
+        </div>
+        <div className="grid grid-cols-4 gap-2">
+          <StatTile
+            value={stats.currentStreak > 0 ? `🔥 ${stats.currentStreak}` : "0"}
+            label="day streak"
+          />
+          <StatTile value={`${stats.thisWeek}`} label="this week" />
+          <StatTile value={`${stats.totalBreaks}`} label="breaks taken" />
+          <StatTile value={formatMinutes(stats.totalMinutes)} label="moved" />
+        </div>
+        {stats.totalBreaks === 0 && (
+          <div className="text-xs text-muted mt-2">
+            Complete your first break to start a streak.
+          </div>
+        )}
       </div>
 
       <div>

@@ -18,6 +18,44 @@ const CATEGORY_LABELS: Record<Category, { title: string; emoji: string }> = {
   meditate: { title: "Meditate", emoji: "🌿" },
 };
 
+// The demonstration frame. Renders produced media when a step has it, otherwise
+// a designed placeholder so the layout reads as finished today and simply gets
+// richer as visual content is added per movement.
+function MediaFrame({
+  media,
+  emoji,
+}: {
+  media?: string | null;
+  emoji: string;
+}) {
+  const isVideo = !!media && /\.(mp4|webm|mov)$/i.test(media);
+  return (
+    <div className="w-full max-w-lg aspect-video mb-8 rounded-2xl overflow-hidden border border-border bg-gradient-to-br from-surface to-bg flex items-center justify-center">
+      {media ? (
+        isVideo ? (
+          <video
+            src={media}
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <img src={media} alt="" className="w-full h-full object-cover" />
+        )
+      ) : (
+        <div className="flex flex-col items-center gap-2 text-center px-6">
+          <div className="text-6xl opacity-80">{emoji}</div>
+          <div className="text-xs uppercase tracking-widest text-muted/70">
+            Guided demo
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function BreakOverlay() {
   const { exerciseId } = useParams();
   const [searchParams] = useSearchParams();
@@ -84,19 +122,19 @@ export default function BreakOverlay() {
         ? 100
         : Math.round((stepIndex / totalSteps) * 100);
 
-  const finishBreak = async () => {
-    await invoke("finish_break").catch(() => {});
+  const finishBreak = async (completed: boolean) => {
+    await invoke("finish_break", { completed }).catch(() => {});
   };
 
   const handleDone = () => {
     if (!canDismiss) return;
-    finishBreak();
+    finishBreak(true);
   };
 
   const handleSkip = () => {
     if (!canDismiss) return;
     const confirmed = confirm("Skip this break? It only takes a few minutes.");
-    if (confirmed) finishBreak();
+    if (confirmed) finishBreak(false);
   };
 
   const handleNextStep = () => {
@@ -143,10 +181,11 @@ export default function BreakOverlay() {
         </div>
       ) : !allDone && currentStep ? (
         <>
-          <h2 className="text-4xl font-medium mb-4 text-center">
+          <h2 className="text-4xl font-medium mb-5 text-center">
             {currentStep.name}
           </h2>
-          <p className="max-w-2xl text-left text-base text-muted leading-relaxed mb-8 max-h-[40vh] overflow-y-auto">
+          <MediaFrame media={currentStep.media} emoji={label.emoji} />
+          <p className="max-w-2xl text-left text-base text-muted leading-relaxed mb-8 max-h-[28vh] overflow-y-auto">
             {currentStep.instruction}
           </p>
           <div className="text-6xl font-mono tabular-nums mb-6">
