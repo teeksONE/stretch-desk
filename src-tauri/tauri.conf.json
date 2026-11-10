@@ -12,9 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "stretch-desk",
+        "title": "Stretch Desk",
         "width": 800,
-        "height": 600
+        "height": 680,
+        "minWidth": 380,
+        "minHeight": 560
       }
     ],
     "security": {

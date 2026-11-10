@@ -1,8 +1,16 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+
+// True from the moment a break overlay is opened until the app itself closes
+// it (Done, Skip, or Stop). If the overlay window dies any other way — Cmd+W,
+// a webview crash — the flag is still set, and the window-event handler below
+// reports the break as skipped so the main window is never left hidden with
+// the timer stuck in its break phase.
+static BREAK_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn close_warning(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("warning") {
@@ -71,8 +79,11 @@ async fn show_break_overlay(
 ) -> Result<(), String> {
     close_warning(&app);
 
+    // A break is already on screen — bring it forward rather than stacking a
+    // second window under the same label.
     if let Some(existing) = app.get_webview_window("break") {
-        let _ = existing.close();
+        let _ = existing.set_focus();
+        return Ok(());
     }
 
     // Hide the main timer window so the overlay's lockout can't be bypassed
@@ -97,8 +108,14 @@ async fn show_break_overlay(
         .skip_taskbar(true)
         .focused(true)
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            // Couldn't open the overlay: give the user their timer window
+            // back (it shows a Stop button while a break is pending).
+            restore_main(&app);
+            e.to_string()
+        })?;
 
+    BREAK_ACTIVE.store(true, Ordering::SeqCst);
     let _ = window.set_focus();
     Ok(())
 }
@@ -108,6 +125,7 @@ async fn dismiss_break(app: tauri::AppHandle) -> Result<(), String> {
     // Used when the user clicks Stop on the main timer.
     // Closes the break and warning windows without signaling completion.
     close_warning(&app);
+    BREAK_ACTIVE.store(false, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("break") {
         w.close().map_err(|e| e.to_string())?;
     }
@@ -116,13 +134,15 @@ async fn dismiss_break(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn finish_break(app: tauri::AppHandle, completed: bool) -> Result<(), String> {
+async fn finish_break(app: tauri::AppHandle, result: serde_json::Value) -> Result<(), String> {
     // Called when the user completes or skips a break.
     // Closes the break window AND notifies the main window
     // so the timer store can log the break and return to idle.
-    // `completed` is true on Done, false on Skip.
+    // `result` is the break screen's report ({ completed, activeSeconds,
+    // areas, feeling }); it is forwarded untouched and validated by the store.
+    BREAK_ACTIVE.store(false, Ordering::SeqCst);
     if let Some(main) = app.get_webview_window("main") {
-        let _ = main.emit("break-finished", completed);
+        let _ = main.emit("break-finished", result);
     }
     if let Some(w) = app.get_webview_window("break") {
         w.close().map_err(|e| e.to_string())?;
@@ -141,15 +161,10 @@ async fn show_warning_pill(app: tauri::AppHandle, seconds: u32) -> Result<(), St
     let height: f64 = 72.0;
     let margin: f64 = 24.0;
 
-    let (x, y) = match app.primary_monitor().map_err(|e| e.to_string())? {
-        Some(m) => {
-            let size = m.size();
-            let scale = m.scale_factor();
-            let logical_w = (size.width as f64) / scale;
-            (logical_w - width - margin, margin)
-        }
-        None => (1000.0, margin),
-    };
+    // Top-right corner of the monitor the cursor is on — the one the user is
+    // actually looking at.
+    let (mx, my, mw, _) = active_monitor_bounds(&app);
+    let (x, y) = (mx + mw - width - margin, my + margin);
 
     let url = format!("index.html#/warning?seconds={}", seconds);
     let _window = WebviewWindowBuilder::new(&app, "warning", WebviewUrl::App(url.into()))
@@ -176,7 +191,6 @@ async fn close_warning_pill(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -222,11 +236,22 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Closing the main window hides it to the tray instead of quitting,
             // so the work/break timer keeps running in the background.
-            if window.label() == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
+            match (window.label(), event) {
+                ("main", WindowEvent::CloseRequested { api, .. }) => {
                     api.prevent_close();
                     let _ = window.hide();
                 }
+                // The overlay went away without Done / Skip / Stop.
+                ("break", WindowEvent::Destroyed) => {
+                    if BREAK_ACTIVE.swap(false, Ordering::SeqCst) {
+                        let app = window.app_handle();
+                        if let Some(main) = app.get_webview_window("main") {
+                            let _ = main.emit("break-finished", false);
+                        }
+                        restore_main(app);
+                    }
+                }
+                _ => {}
             }
         })
         .run(tauri::generate_context!())

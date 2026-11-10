@@ -5,6 +5,7 @@ import {
   type ClinicalArea,
   type LibraryItem,
   type SkillLevel,
+  type UserBodyArea,
 } from "../../content/library";
 import { libraryEquipmentSatisfied } from "../../content/equipment";
 import { mediaFor } from "../../content/media";
@@ -12,7 +13,8 @@ import {
   MOVE_ROUTINES,
   MEDITATE_ROUTINES,
 } from "../../content/legacyRoutines";
-import type { Category, Profile } from "./timerStore";
+import type { Category } from "../../content/options";
+import type { Profile } from "./timerStore";
 
 export type RoutineStep = {
   name: string;
@@ -22,7 +24,16 @@ export type RoutineStep = {
   // professionally-produced media is authored (and always absent for Move/Meditate
   // activity prompts). The break overlay renders a placeholder frame when unset.
   media?: string | null;
+  // Body area this step works (library movements only) — feeds the body-area
+  // coverage shown on the Progress tab.
+  area?: UserBodyArea;
 };
+
+const CLINICAL_TO_USER_AREA = new Map<ClinicalArea, UserBodyArea>(
+  (Object.keys(USER_AREA_TO_CLINICAL) as UserBodyArea[]).flatMap((user) =>
+    USER_AREA_TO_CLINICAL[user].map((clinical) => [clinical, user] as const),
+  ),
+);
 
 const SKILL_RANK: Record<SkillLevel, number> = {
   beginner: 0,
@@ -36,26 +47,28 @@ export interface BuiltRoutine {
   steps: RoutineStep[];
 }
 
+// `rng` is injectable so tests can make sampling deterministic.
 export function buildRoutine(
   profile: Profile,
   category: Category,
   targetSeconds: number,
+  rng: () => number = Math.random,
 ): BuiltRoutine {
-  if (category === "move") {
-    return pickLegacyRoutine(MOVE_ROUTINES, "Move");
-  }
-  if (category === "meditate") {
-    return pickLegacyRoutine(MEDITATE_ROUTINES, "Meditate");
-  }
+  if (category === "move") return pickLegacyRoutine(MOVE_ROUTINES, "Move", rng);
+  if (category === "meditate")
+    return pickLegacyRoutine(MEDITATE_ROUTINES, "Meditate", rng);
 
-  const library =
-    category === "strength" ? STRENGTHEN_LIBRARY : STRETCH_LIBRARY;
+  const strength = category === "strength";
+  const library = strength ? STRENGTHEN_LIBRARY : STRETCH_LIBRARY;
+  const target =
+    Number.isFinite(targetSeconds) && targetSeconds > 0 ? targetSeconds : 300;
 
-  const candidates = filterLibrary(library, profile);
-  const pool = candidates.length === 0 ? library : candidates;
-  const chosen = sampleByScore(pool, profile, targetSeconds);
+  // Never fall back to the unfiltered library: serving a floor exercise to
+  // someone who can't lie down, or a pro movement to a beginner, is worse than
+  // serving nothing. The overlay explains how to broaden the profile instead.
+  const chosen = sampleByScore(filterLibrary(library, profile), profile, target, rng);
   return {
-    name: category === "strength" ? "Strength" : "Stretch",
+    name: strength ? "Strength" : "Stretch",
     steps: chosen.map((it) => libraryItemToStep(it, category)),
   };
 }
@@ -86,19 +99,17 @@ function sampleByScore(
   pool: LibraryItem[],
   profile: Profile,
   targetSeconds: number,
+  rng: () => number,
 ): LibraryItem[] {
   const focusClinical = new Set<ClinicalArea>(
     profile.areasOfFocus.flatMap((a) => USER_AREA_TO_CLINICAL[a]),
   );
 
+  // Focus-area items are 4x as likely; everything else stays eligible so a
+  // routine still rounds out with full-body work.
   const scored = pool.map((item) => ({
     item,
-    score:
-      focusClinical.size === 0 || focusClinical.has(item.area)
-        ? focusClinical.has(item.area)
-          ? 4
-          : 1
-        : 1, // non-focus items still eligible, just lower weight
+    score: focusClinical.has(item.area) ? 4 : 1,
   }));
 
   // Weighted sample without replacement, stopping when accumulated duration
@@ -109,8 +120,7 @@ function sampleByScore(
 
   while (remaining.length > 0 && accumulated < targetSeconds) {
     const totalScore = remaining.reduce((sum, p) => sum + p.score, 0);
-    if (totalScore <= 0) break;
-    let r = Math.random() * totalScore;
+    let r = rng() * totalScore;
     let idx = remaining.length - 1;
     for (let i = 0; i < remaining.length; i++) {
       r -= remaining[i].score;
@@ -149,6 +159,7 @@ function libraryItemToStep(
     durationSeconds: dur,
     instruction,
     media: mediaFor(item.name),
+    area: CLINICAL_TO_USER_AREA.get(item.area),
   };
 }
 
@@ -177,8 +188,9 @@ function synthesiseInstruction(
 function pickLegacyRoutine(
   routines: { name: string; steps: RoutineStep[] }[],
   categoryLabel: string,
+  rng: () => number,
 ): BuiltRoutine {
-  const idx = Math.floor(Math.random() * routines.length);
+  const idx = Math.min(routines.length - 1, Math.floor(rng() * routines.length));
   const r = routines[idx];
   return {
     name: `${categoryLabel} — ${r.name}`,

@@ -14,11 +14,13 @@ The break overlay is **deliberately not macOS native fullscreen** — that creat
 
 ## UI / UX shell
 
-Tabs in nav order: **Profile · Timer · Settings**.
+Tabs in nav order: **Profile · Timer · Progress · Friends · Settings** — a top bar on desktop-sized windows, a bottom tab bar on phone-sized ones.
 
-- **Profile** ([src/routes/Profile.tsx](src/routes/Profile.tsx)) — the personalisation layer plus a **progress dashboard** (day streak, breaks this week, lifetime breaks taken, total minutes moved — derived from the persisted break history by [stats.ts](src/features/timer/stats.ts)). Edit workout space, skill level, areas of focus, lie-down access, and equipment. Re-take onboarding link at the top.
-- **Timer** ([src/routes/Timer.tsx](src/routes/Timer.tsx)) — small main window. Category buttons, work/break duration summary, Start/Stop. **Hidden while a break overlay is up**, so the 10-second anti-skip lockout can't be bypassed by clicking Stop on the still-visible timer.
-- **Settings** ([src/routes/Settings.tsx](src/routes/Settings.tsx)) — preset buttons for work duration (15/25/45/60/90 min), break duration (5/7/10/15 min), and pre-break warning lead time (Off/5s/10s/30s), plus a **Launch at login** toggle (via `tauri-plugin-autostart`) and an **About** panel with the app version.
+- **Profile** ([src/routes/Profile.tsx](src/routes/Profile.tsx)) — the personalisation layer. Edit workout space, skill level, areas of focus, lie-down access, and equipment. "Re-take onboarding" re-opens the wizard pre-filled; nothing changes until you save.
+- **Timer** ([src/routes/Timer.tsx](src/routes/Timer.tsx)) — progress ring around the countdown, category cards, Start/Stop, **Break now** (an on-demand break without waiting for the timer), and today's progress toward the daily goal. **Hidden while a break overlay is up**, so the 10-second anti-skip lockout can't be bypassed by clicking Stop on the still-visible timer.
+- **Progress** ([src/routes/Progress.tsx](src/routes/Progress.tsx)) — the health-tracking dashboard, all derived from the persisted break history by [stats.ts](src/features/timer/stats.ts): daily-goal ring, current/best streak, minutes moved per day (last 7 days), **body coverage** (which body areas your breaks actually worked, with a nudge when a focus area has been neglected), the **post-break check-in trend** (how your body feels, this week vs last), break mix, and recent activity.
+- **Friends** ([src/routes/Friends.tsx](src/routes/Friends.tsx)) — a Strava-style weekly leaderboard with no backend. You copy a **share code** (display name + headline totals only — never the break history or profile), a friend pastes it, and you both appear ranked by minutes, breaks, or streak. Codes are validated as untrusted input and flagged "out of date" after 7 days. Logic lives in [share.ts](src/features/social/share.ts); the `Snapshot` shape is what a sync server would hand out later, so the UI doesn't change when cloud sync lands.
+- **Settings** ([src/routes/Settings.tsx](src/routes/Settings.tsx)) — preset buttons for work duration (15/25/45/60/90 min), break duration (5/7/10/15 min), pre-break warning lead time (Off/5s/10s/30s), and daily goal (2/4/6/8 breaks); an **Auto-start next work session** toggle; a **Launch at login** toggle (desktop only, via `tauri-plugin-autostart`); **Reset progress**; and an **About** panel with the app version.
 - **Onboarding** ([src/routes/Onboarding.tsx](src/routes/Onboarding.tsx)) — 4-step first-launch wizard: workout space (+ lie-down toggle) → skill level → areas of focus → equipment. Skippable with safe defaults. Re-runnable any time from the Profile tab. Routed at `/onboarding`; redirected to from `/` if `profile.onboardingComplete === false`.
 - **Warning pill** ([src/routes/Warning.tsx](src/routes/Warning.tsx)) — 240×72 always-on-top window in the top-right of the cursor's monitor. Counts down with a one-shot chime synthesised from a pre-rendered `AudioBuffer` (no scheduled audio events, immune to the AudioContext suspend/resume bugs that plagued earlier versions in Mission Control).
 - **Break overlay** ([src/routes/BreakOverlay.tsx](src/routes/BreakOverlay.tsx)) — covers the active monitor. Header shows category emoji + title (and routine sub-name for legacy categories). Step counter + thin progress bar. Big step name, a **demonstration media frame**, left-aligned scrollable description, large per-step countdown, "Next exercise →" affordance. Auto-advances on step timer expiry. "Routine complete" state when all steps done. Done button locked for the first 10 seconds; Skip button confirms before dismissing. Done vs Skip is now reported back through `finish_break` so the store can log the break honestly (only completed breaks count toward streaks).
@@ -27,7 +29,11 @@ Tabs in nav order: **Profile · Timer · Settings**.
 
 - **Menu-bar tray** ([src-tauri/src/lib.rs](src-tauri/src/lib.rs)) — Stretch Desk lives in the macOS menu bar. Closing the main window hides it to the tray instead of quitting, so the work/break timer keeps running in the background. Left-click the tray icon to reopen; the tray menu offers Open / Quit.
 
-All settings and profile state persist via Zustand's `persist` middleware (`localStorage`, key `stretch-desk:timer-v1`, version 1). In-flight session state (phase, secondsRemaining) is deliberately not persisted — resuming a half-elapsed work cycle from yesterday would be wrong.
+All settings, profile, history and friends persist via Zustand's `persist` middleware (`localStorage`, key `stretch-desk:timer-v1`, version 3). Whatever is in storage is validated field-by-field on every launch (`sanitizePersisted`), so an older or corrupted blob can never put the app in a state the UI can't represent. In-flight session state (phase, deadline) is deliberately not persisted — resuming a half-elapsed work cycle from yesterday would be wrong.
+
+The work timer is **wall-clock based** (a stored deadline, not a tick counter), so it stays accurate when the hidden window's timers are throttled. If the deadline is found more than two minutes in the past — the Mac was asleep — a fresh work interval starts instead of firing a break the moment you sit back down.
+
+After a break, Done leads to a one-tap **check-in** ("How does your body feel?"). Breaks are credited with the time actually spent, not the scheduled length.
 
 ## Content & personalisation
 
@@ -45,12 +51,12 @@ The **profile** model drives selection:
 | `skillLevel` | `beginner / intermediate / advanced / pro` | Cumulative ceiling — selecting Advanced includes beginner + intermediate + advanced items. |
 | `workspace` | `seated / standing-ok` | Seated-only workspaces exclude standing items. |
 | `canLieDown` | `boolean` | Required for any `Lying down` exercise. Defaults off. |
-| `equipment` | `string[]` | One or more of: towel, tennis-ball, resistance-band, foam-roller, yoga-mat. "None" leaves the array empty and serves bodyweight-only content. |
+| `equipment` | `string[]` | One or more of: towel, tennis-ball, resistance-band, foam-roller, yoga-mat, weights. "None" leaves the array empty and serves bodyweight-only content. |
 
 The **routine builder** ([src/features/timer/routineBuilder.ts](src/features/timer/routineBuilder.ts)) is a pure function `buildRoutine(profile, category, targetSeconds) → BuiltRoutine`. It:
 
 1. Picks the source — stretch library, strength library, or a hardcoded legacy routine for Move/Meditate (see below).
-2. Filters by skill ≤ profile, by workspace/lie-down context, and by equipment availability.
+2. Filters by skill ≤ profile, by workspace/lie-down context, and by equipment availability. The filter is strict: if nothing matches, the routine is empty and the overlay says so, rather than falling back to exercises the profile rules out. (Tests assert every profile combination yields a routine with today's library.) Equipment text is parsed as alternatives ("X or Y"), "optional" gear never blocks an exercise, household items (chair, wall, step) are always allowed, and gear the profile can't express (pull-up bar, stability ball) is hidden.
 3. Scores each candidate: items whose clinical area is in the user's focus set weight ×4, others ×1. With no focus selected, scoring is uniform — a full-body sample.
 4. Weighted-random samples without replacement until accumulated duration meets the target.
 5. Returns ordered `RoutineStep[]` with name, durationSeconds, and the authored description as the on-screen instruction.
@@ -68,6 +74,19 @@ The **routine builder** ([src/features/timer/routineBuilder.ts](src/features/tim
 - **openpyxl** (Python) for the spreadsheet → TypeScript build step
 
 Window lifecycle is coordinated from Rust ([src-tauri/src/lib.rs](src-tauri/src/lib.rs)): the break and warning webviews are summoned via `invoke` calls from the main webview's timer store, and dismissed via Tauri events back to main. The break overlay picks its target monitor based on the cursor's current position; the main window is hidden during a break and restored when the overlay closes.
+
+## Web & mobile
+
+Everything host-specific goes through [src/platform.ts](src/platform.ts). Outside Tauri the same code runs as a plain web app: the break takes over the page instead of opening an overlay window, the pre-break warning is an in-app banner, and desktop-only settings are hidden. `npm run build` produces an installable PWA in `dist/` (manifest, icons, offline service worker) — host it on any static host and "Add to Home Screen" on a phone. This is the cheapest route to a mobile offshoot; note that a phone browser suspends timers in the background, so on mobile the product is on-demand guided breaks ("Break now") plus tracking and friends, not a background scheduler. Scheduled reminders on mobile need the native build (Tauri 2 iOS/Android or similar) with local notifications.
+
+## Tests
+
+```bash
+npm test                   # vitest — 63 tests
+npm run check              # typecheck + tests
+```
+
+[tests/](tests/) covers the timer state machine (late ticks, sleep, clock changes, duplicate events), stats (streaks across DST/month/year boundaries, corrupt records), the routine builder (every profile combination against its constraints), equipment matching, share-code validation, and persisted-state repair.
 
 ## Build & distribute
 
@@ -97,7 +116,9 @@ Proprietary. See [LICENSE](LICENSE). Source is viewable on GitHub for reference 
 - macOS menu bar visible at the top of the break overlay (intentional — see above).
 - Unsigned: Gatekeeper warning on first launch on any clean machine (fixed by Apple Developer enrollment + notarisation — post-funding).
 - macOS only: no Windows or Linux build yet.
-- No idle detection yet (a break can fire while you're away from the machine).
+- No true idle detection yet: sleep is handled (see above), but a break can still fire while you're away from an awake machine.
+- Friends comparison is snapshot-based: numbers update only when a friend sends a fresh code. Live feeds, kudos and automatic sync need accounts and a server (v3.0).
+- Health tracking is self-contained (breaks, minutes, body coverage, check-ins). Apple Health / Google Health Connect integration needs the native mobile build.
 - Exercise **media** is not yet produced: every movement has a full authored text description and a designed placeholder frame, but no photo/video demo. Producing that visual library is the funded work — the slot is already built (see below).
 - Move and Meditate categories use a small set of legacy hardcoded routines; only Stretch and Strength are library-driven.
 

@@ -1,13 +1,18 @@
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
-import { invoke } from "@tauri-apps/api/core";
+import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
+import { platform } from "../../platform";
 import { playChime } from "./chime";
 import type { SkillLevel, UserBodyArea } from "../../content/library";
+import {
+  CATEGORY_IDS,
+  USER_AREAS,
+  type Category,
+  type Workspace,
+} from "../../content/options";
+import { cleanName, type Snapshot } from "../social/share";
 
-export type Category = "stretch" | "strength" | "move" | "meditate";
+export type { Category, Workspace };
 export type Phase = "idle" | "working" | "break";
-
-export type Workspace = "seated" | "standing-ok";
 
 // One entry per break the user reached. `completed` is true when they saw it
 // through (Done), false when they Skipped. Skipped breaks are kept for honesty
@@ -15,8 +20,19 @@ export type Workspace = "seated" | "standing-ok";
 export interface BreakRecord {
   at: string; // ISO timestamp
   category: Category;
-  minutes: number; // scheduled break length, in minutes
+  minutes: number; // minutes credited (pre-1.1 records: the scheduled length)
   completed: boolean;
+  seconds?: number; // time actually spent in the break
+  areas?: UserBodyArea[]; // body areas the routine worked
+  feeling?: number; // post-break check-in, 1 (sore) – 5 (great)
+}
+
+// What the break screen reports back when it closes.
+export interface BreakResult {
+  completed: boolean;
+  activeSeconds?: number;
+  areas?: UserBodyArea[];
+  feeling?: number;
 }
 
 export interface Profile {
@@ -37,192 +53,394 @@ export const DEFAULT_PROFILE: Profile = {
   onboardingComplete: false,
 };
 
+export const DEFAULT_WORK_SECONDS = 25 * 60;
+export const DEFAULT_BREAK_SECONDS = 5 * 60;
+const MAX_HISTORY = 2000;
+const MAX_FRIENDS = 50;
+const MAX_BREAK_SECONDS = 2 * 60 * 60;
+
+// If the work timer is found this far past its deadline, the machine was
+// asleep (or the user was away with the lid shut). They've already had their
+// break from the screen, so start a fresh work interval instead of ambushing
+// them with an overlay the moment they sit back down.
+export const AWAY_THRESHOLD_SECONDS = 120;
+
+const SKILLS: SkillLevel[] = ["beginner", "intermediate", "advanced", "pro"];
+
 interface TimerState {
   phase: Phase;
+  endsAt: number | null; // wall-clock ms when the current work interval ends
   secondsRemaining: number;
+  warned: boolean; // pre-break warning already shown this interval
+
   workDuration: number;
   breakDuration: number;
   category: Category;
   warningLeadTime: number;
+  autoStartNext: boolean;
+  dailyGoal: number;
   profile: Profile;
   history: BreakRecord[];
+
+  // Friends / sharing
+  uid: string;
+  displayName: string;
+  friends: Snapshot[];
 
   setWorkDuration: (s: number) => void;
   setBreakDuration: (s: number) => void;
   setCategory: (c: Category) => void;
   setWarningLeadTime: (s: number) => void;
+  setAutoStartNext: (on: boolean) => void;
+  setDailyGoal: (n: number) => void;
 
-  setProfileAreasOfFocus: (areas: UserBodyArea[]) => void;
-  setProfileSkillLevel: (level: SkillLevel) => void;
-  setProfileWorkspace: (workspace: Workspace) => void;
-  setProfileCanLieDown: (canLieDown: boolean) => void;
-  setProfileEquipment: (items: string[]) => void;
-  toggleProfileEquipment: (item: string) => void;
-  completeOnboarding: () => void;
-  resetOnboarding: () => void;
+  updateProfile: (patch: Partial<Profile>) => void;
 
-  start: () => void;
+  setDisplayName: (name: string) => void;
+  upsertFriend: (s: Snapshot) => void;
+  removeFriend: (uid: string) => void;
+  clearHistory: () => void;
+
+  start: (now?: number) => void;
   stop: () => void;
-  endBreak: (completed?: boolean) => void;
-  tick: () => void;
+  startBreakNow: () => void;
+  endBreak: (result?: unknown) => void;
+  tick: (now?: number) => void;
+}
+
+function newUid(): string {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Break results cross a window boundary as an event payload, so treat them as
+// untrusted: accept the legacy bare boolean, and validate every field.
+export function normalizeBreakResult(payload: unknown): BreakResult {
+  if (typeof payload === "boolean") return { completed: payload };
+  if (!payload || typeof payload !== "object") return { completed: true };
+  const p = payload as Record<string, unknown>;
+  const out: BreakResult = { completed: p.completed !== false };
+  if (typeof p.activeSeconds === "number" && Number.isFinite(p.activeSeconds)) {
+    out.activeSeconds = Math.min(
+      MAX_BREAK_SECONDS,
+      Math.max(0, Math.round(p.activeSeconds)),
+    );
+  }
+  if (Array.isArray(p.areas)) {
+    out.areas = USER_AREAS.filter((a) => (p.areas as unknown[]).includes(a));
+  }
+  if (
+    typeof p.feeling === "number" &&
+    Number.isInteger(p.feeling) &&
+    p.feeling >= 1 &&
+    p.feeling <= 5
+  ) {
+    out.feeling = p.feeling;
+  }
+  return out;
+}
+
+const duration = (v: unknown, fallback: number): number =>
+  typeof v === "number" && Number.isFinite(v) && v >= 60 && v <= 8 * 3600
+    ? Math.round(v)
+    : fallback;
+
+// Repair whatever is in localStorage into a valid settings object. Runs on
+// every launch, so a hand-edited, truncated, or older-version blob can never
+// put the app into a state the UI can't represent.
+export function sanitizePersisted(
+  persisted: unknown,
+): Partial<TimerState> {
+  if (!persisted || typeof persisted !== "object") return {};
+  const p = persisted as Record<string, unknown>;
+  const out: Partial<TimerState> = {};
+
+  // Sub-minute durations are a leftover 20-second testing default that some
+  // v0.4.x testers still have persisted; `duration` resets those too.
+  out.workDuration = duration(p.workDuration, DEFAULT_WORK_SECONDS);
+  out.breakDuration = duration(p.breakDuration, DEFAULT_BREAK_SECONDS);
+  if (CATEGORY_IDS.includes(p.category as Category))
+    out.category = p.category as Category;
+  if (
+    typeof p.warningLeadTime === "number" &&
+    p.warningLeadTime >= 0 &&
+    p.warningLeadTime <= 300
+  )
+    out.warningLeadTime = Math.round(p.warningLeadTime);
+  if (typeof p.autoStartNext === "boolean") out.autoStartNext = p.autoStartNext;
+  if (
+    typeof p.dailyGoal === "number" &&
+    Number.isInteger(p.dailyGoal) &&
+    p.dailyGoal >= 1 &&
+    p.dailyGoal <= 24
+  )
+    out.dailyGoal = p.dailyGoal;
+
+  if (p.profile && typeof p.profile === "object") {
+    const r = p.profile as Record<string, unknown>;
+    out.profile = {
+      areasOfFocus: Array.isArray(r.areasOfFocus)
+        ? USER_AREAS.filter((a) => (r.areasOfFocus as unknown[]).includes(a))
+        : [],
+      skillLevel: SKILLS.includes(r.skillLevel as SkillLevel)
+        ? (r.skillLevel as SkillLevel)
+        : DEFAULT_PROFILE.skillLevel,
+      workspace: r.workspace === "seated" ? "seated" : "standing-ok",
+      canLieDown: r.canLieDown === true,
+      equipment: Array.isArray(r.equipment)
+        ? [...new Set(r.equipment.filter((e) => typeof e === "string"))]
+        : [],
+      onboardingComplete: r.onboardingComplete === true,
+    };
+  }
+
+  if (Array.isArray(p.history)) {
+    out.history = (p.history as unknown[])
+      .filter((h): h is BreakRecord => {
+        if (!h || typeof h !== "object") return false;
+        const r = h as Record<string, unknown>;
+        return (
+          typeof r.at === "string" &&
+          !Number.isNaN(Date.parse(r.at)) &&
+          CATEGORY_IDS.includes(r.category as Category) &&
+          typeof r.minutes === "number" &&
+          Number.isFinite(r.minutes) &&
+          typeof r.completed === "boolean"
+        );
+      })
+      .slice(-MAX_HISTORY);
+  }
+
+  if (typeof p.uid === "string" && /^[\w-]{6,64}$/.test(p.uid)) out.uid = p.uid;
+  if (typeof p.displayName === "string")
+    out.displayName = cleanName(p.displayName);
+  if (Array.isArray(p.friends)) {
+    out.friends = (p.friends as unknown[])
+      .filter(
+        (f): f is Snapshot =>
+          !!f &&
+          typeof f === "object" &&
+          typeof (f as Snapshot).uid === "string" &&
+          typeof (f as Snapshot).name === "string" &&
+          !Number.isNaN(Date.parse((f as Snapshot).at)) &&
+          (["streak", "weekBreaks", "weekMinutes", "totalBreaks", "totalMinutes"] as const).every(
+            (k) => Number.isFinite((f as Snapshot)[k]),
+          ),
+      )
+      .slice(0, MAX_FRIENDS);
+  }
+  return out;
+}
+
+// localStorage can be missing (tests, some embedded webviews) or throw
+// (Safari private mode, quota). Fall back to memory so the app still runs.
+function safeStorage(): StateStorage {
+  const memory = new Map<string, string>();
+  const ls = (): Storage | null => {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    getItem: (k) => {
+      try {
+        return ls()?.getItem(k) ?? memory.get(k) ?? null;
+      } catch {
+        return memory.get(k) ?? null;
+      }
+    },
+    setItem: (k, v) => {
+      memory.set(k, v);
+      try {
+        ls()?.setItem(k, v);
+      } catch {
+        // quota / private mode — the in-memory copy keeps this session working
+      }
+    },
+    removeItem: (k) => {
+      memory.delete(k);
+      try {
+        ls()?.removeItem(k);
+      } catch {
+        // ignore
+      }
+    },
+  };
 }
 
 export const useTimer = create<TimerState>()(
   persist(
-    (set, get) => ({
-      phase: "idle",
-      secondsRemaining: 0,
-      workDuration: 25 * 60,
-      breakDuration: 5 * 60,
-      category: "stretch",
-      warningLeadTime: 10,
-      profile: DEFAULT_PROFILE,
-      history: [],
+    (set, get) => {
+      const beginBreak = () => {
+        const { category, breakDuration } = get();
+        set({ phase: "break", endsAt: null, secondsRemaining: 0, warned: false });
+        platform.showBreak(category, breakDuration);
+      };
 
-      setWorkDuration: (s) => set({ workDuration: s }),
-      setBreakDuration: (s) => set({ breakDuration: s }),
-      setCategory: (c) => set({ category: c }),
-      setWarningLeadTime: (s) => set({ warningLeadTime: s }),
+      return {
+        phase: "idle",
+        endsAt: null,
+        secondsRemaining: 0,
+        warned: false,
 
-      setProfileAreasOfFocus: (areas) =>
-        set((s) => ({ profile: { ...s.profile, areasOfFocus: areas } })),
-      setProfileSkillLevel: (level) =>
-        set((s) => ({ profile: { ...s.profile, skillLevel: level } })),
-      setProfileWorkspace: (workspace) =>
-        set((s) => ({ profile: { ...s.profile, workspace } })),
-      setProfileCanLieDown: (canLieDown) =>
-        set((s) => ({ profile: { ...s.profile, canLieDown } })),
-      setProfileEquipment: (items) =>
-        set((s) => ({ profile: { ...s.profile, equipment: items } })),
-      toggleProfileEquipment: (item) =>
-        set((s) => ({
-          profile: {
-            ...s.profile,
-            equipment: s.profile.equipment.includes(item)
-              ? s.profile.equipment.filter((e) => e !== item)
-              : [...s.profile.equipment, item],
-          },
-        })),
-      completeOnboarding: () =>
-        set((s) => ({ profile: { ...s.profile, onboardingComplete: true } })),
-      resetOnboarding: () =>
-        set((s) => ({ profile: { ...s.profile, onboardingComplete: false } })),
+        workDuration: DEFAULT_WORK_SECONDS,
+        breakDuration: DEFAULT_BREAK_SECONDS,
+        category: "stretch",
+        warningLeadTime: 10,
+        autoStartNext: false,
+        dailyGoal: 4,
+        profile: DEFAULT_PROFILE,
+        history: [],
 
-      start: () => {
-        const { workDuration } = get();
-        set({ phase: "working", secondsRemaining: workDuration });
-      },
-      stop: () => {
-        set({ phase: "idle", secondsRemaining: 0 });
-        invoke("dismiss_break").catch(() => {});
-      },
-      endBreak: (completed = true) => {
-        // Called when the break overlay closes (Done or Skip). Log the break,
-        // then return to idle so the user can adjust settings before the next
-        // cycle. The break window closes itself via finish_break in Rust.
-        //
-        // Only log while actually in the break phase — this makes the handler
-        // idempotent if the break-finished event is ever delivered twice, and
-        // prevents phantom records if the event arrives after Stop or after
-        // the main webview reloaded (phase is not persisted).
-        const { category, breakDuration, phase } = get();
-        if (phase !== "break") {
-          set({ phase: "idle", secondsRemaining: 0 });
-          return;
-        }
-        const record: BreakRecord = {
-          at: new Date().toISOString(),
-          category,
-          minutes: Math.round(breakDuration / 60),
-          completed,
-        };
-        set((s) => ({
-          phase: "idle",
-          secondsRemaining: 0,
-          // Cap history so localStorage can't grow without bound.
-          history: [...s.history, record].slice(-500),
-        }));
-      },
+        uid: newUid(),
+        displayName: "",
+        friends: [],
 
-      tick: () => {
-        const {
-          phase,
-          secondsRemaining,
-          breakDuration,
-          category,
-          warningLeadTime,
-        } = get();
-        if (phase === "idle") return;
+        setWorkDuration: (s) => set({ workDuration: s }),
+        setBreakDuration: (s) => set({ breakDuration: s }),
+        setCategory: (c) => set({ category: c }),
+        setWarningLeadTime: (s) => set({ warningLeadTime: s }),
+        setAutoStartNext: (on) => set({ autoStartNext: on }),
+        setDailyGoal: (n) => set({ dailyGoal: n }),
 
-        if (secondsRemaining <= 1) {
-          if (phase === "working") {
-            invoke("show_break_overlay", {
-              exerciseId: category,
-              duration: breakDuration,
-            }).catch((e) => console.error("show_break_overlay failed", e));
-            set({ phase: "break", secondsRemaining: breakDuration });
+        updateProfile: (patch) =>
+          set((s) => ({ profile: { ...s.profile, ...patch } })),
+
+        setDisplayName: (name) => set({ displayName: cleanName(name) }),
+        upsertFriend: (snap) =>
+          set((s) => ({
+            friends: [snap, ...s.friends.filter((f) => f.uid !== snap.uid)].slice(
+              0,
+              MAX_FRIENDS,
+            ),
+          })),
+        removeFriend: (uid) =>
+          set((s) => ({ friends: s.friends.filter((f) => f.uid !== uid) })),
+        clearHistory: () => set({ history: [] }),
+
+        start: (now = Date.now()) => {
+          const { workDuration, phase } = get();
+          if (phase === "break") return; // a break is on screen — finish it first
+          set({
+            phase: "working",
+            endsAt: now + workDuration * 1000,
+            secondsRemaining: workDuration,
+            warned: false,
+          });
+        },
+
+        stop: () => {
+          set({ phase: "idle", endsAt: null, secondsRemaining: 0, warned: false });
+          platform.dismissBreak();
+        },
+
+        // "Break now" — take a break on demand without waiting for the timer.
+        startBreakNow: () => {
+          if (get().phase === "break") return;
+          beginBreak();
+        },
+
+        // Called when the break screen closes (Done or Skip). Only logs while
+        // actually in the break phase — that makes it idempotent if the event
+        // is delivered twice, and prevents phantom records if it arrives after
+        // Stop or after the main webview reloaded (phase is not persisted).
+        endBreak: (payload = true) => {
+          const { phase, category, breakDuration, autoStartNext } = get();
+          if (phase !== "break") return;
+          const result = normalizeBreakResult(payload);
+          const seconds = result.activeSeconds ?? breakDuration;
+          const record: BreakRecord = {
+            at: new Date().toISOString(),
+            category,
+            minutes: Math.round(seconds / 60),
+            seconds,
+            completed: result.completed,
+          };
+          if (result.areas?.length) record.areas = result.areas;
+          if (result.feeling) record.feeling = result.feeling;
+          set((s) => ({
+            phase: "idle",
+            endsAt: null,
+            secondsRemaining: 0,
+            warned: false,
+            // Cap history so localStorage can't grow without bound.
+            history: [...s.history, record].slice(-MAX_HISTORY),
+          }));
+          if (autoStartNext) get().start();
+        },
+
+        // Driven by a 1s interval, but all arithmetic is against the wall
+        // clock: intervals are throttled in hidden windows and stop entirely
+        // while the machine sleeps, so counting ticks drifts badly.
+        tick: (now = Date.now()) => {
+          const { phase, endsAt, warningLeadTime, warned, workDuration } = get();
+          if (phase !== "working" || endsAt === null) return;
+
+          const remaining = Math.ceil((endsAt - now) / 1000);
+          if (remaining <= 0) {
+            if (now - endsAt > AWAY_THRESHOLD_SECONDS * 1000) {
+              platform.closeWarning();
+              get().start(now);
+            } else {
+              beginBreak();
+            }
+            return;
           }
-          // If phase is 'break' and we hit 0, we DON'T auto-close or restart.
-          // The overlay handles dismissal via the Done button, which calls endBreak.
-          // The break-phase timer stays at 0 and the overtime indicator pulses.
-          else {
-            set({ secondsRemaining: 0 });
+          // The system clock moved backwards (manual change, timezone sync):
+          // never show more time than a full interval.
+          if (remaining > workDuration) {
+            get().start(now);
+            return;
           }
-        } else {
-          const next = secondsRemaining - 1;
-          set({ secondsRemaining: next });
-          if (
-            phase === "working" &&
-            warningLeadTime > 0 &&
-            next === warningLeadTime
-          ) {
-            playChime();
-            invoke("show_warning_pill", { seconds: warningLeadTime }).catch(
-              () => {},
-            );
+
+          set({ secondsRemaining: remaining });
+          if (!warned && warningLeadTime > 0 && remaining <= warningLeadTime) {
+            set({ warned: true });
+            // Skip the pill if we only just caught the tail end (late tick).
+            if (remaining >= 3) {
+              playChime();
+              platform.showWarning(remaining);
+            }
           }
-        }
-      },
-    }),
+        },
+      };
+    },
     {
       name: "stretch-desk:timer-v1",
-      version: 2,
-      migrate: (persisted, version) => {
-        // v0.4.x dev builds shipped with a 20-second workDuration testing
-        // default, which testers now have *persisted*. Fixing the source
-        // default doesn't reach them — rehydration would restore the stale
-        // value. Any sub-minute duration can only be that leftover, so reset
-        // it to the real default.
-        const s = persisted as Partial<TimerState>;
-        if (version < 2) {
-          if (typeof s.workDuration === "number" && s.workDuration < 60) {
-            s.workDuration = 25 * 60;
-          }
-          if (typeof s.breakDuration === "number" && s.breakDuration < 60) {
-            s.breakDuration = 5 * 60;
-          }
-        }
-        return s;
-      },
-      storage: createJSONStorage(() => localStorage),
-      // Only persist user-facing settings. phase/secondsRemaining are
+      version: 3,
+      storage: createJSONStorage(safeStorage),
+      migrate: (persisted) => persisted as Partial<TimerState>,
+      merge: (persisted, current) => ({
+        ...current,
+        ...sanitizePersisted(persisted),
+      }),
+      // Only persist user-facing settings and data. phase/endsAt are
       // session-scoped — resuming a break that "fired" hours ago is wrong.
       partialize: (state) => ({
         workDuration: state.workDuration,
         breakDuration: state.breakDuration,
         category: state.category,
         warningLeadTime: state.warningLeadTime,
+        autoStartNext: state.autoStartNext,
+        dailyGoal: state.dailyGoal,
         profile: state.profile,
         history: state.history,
+        uid: state.uid,
+        displayName: state.displayName,
+        friends: state.friends,
       }),
     },
   ),
 );
 
 export function formatTime(total: number): string {
-  const m = Math.floor(total / 60)
+  const t = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
+  const m = Math.floor(t / 60)
     .toString()
     .padStart(2, "0");
-  const s = (total % 60).toString().padStart(2, "0");
+  const s = (t % 60).toString().padStart(2, "0");
   return `${m}:${s}`;
 }

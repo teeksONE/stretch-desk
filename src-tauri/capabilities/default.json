@@ -5,16 +5,8 @@
   "windows": ["main", "break", "warning"],
   "permissions": [
     "core:default",
-    "opener:default",
-    "core:webview:allow-create-webview-window",
-    "core:window:allow-close",
-    "core:window:allow-set-focus",
-    "core:window:allow-set-fullscreen",
-    "core:window:allow-set-always-on-top",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "core:event:allow-emit",
-    "core:event:allow-emit-to",
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled"

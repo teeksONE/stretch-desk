@@ -1,14 +1,68 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
- 
-html, body, #root {
+
+html,
+body,
+#root {
   height: 100%;
   margin: 0;
   background: #0f1115;
   color: #e8eaed;
   font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
 }
- 
+
+/* Text the user needs to select or type stays selectable. */
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Soft accent wash behind the main screens. */
+.app-bg {
+  background:
+    radial-gradient(60rem 28rem at 50% -12rem, rgba(124, 156, 255, 0.13), transparent 70%),
+    #0f1115;
+}
+
+:focus-visible {
+  outline: 2px solid #7c9cff;
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: #2a2f3a;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@layer utilities {
+  /* Respect the notch / home indicator when installed on a phone. */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,36 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { invoke } from "@tauri-apps/api/core";
 import {
   formatTime,
   useTimer,
-  type Category,
+  type BreakResult,
 } from "../features/timer/timerStore";
+import { buildRoutine, type BuiltRoutine } from "../features/timer/routineBuilder";
 import {
-  buildRoutine,
-  type BuiltRoutine,
-} from "../features/timer/routineBuilder";
+  CATEGORY_IDS,
+  FEELINGS,
+  categoryInfo,
+  type Category,
+} from "../content/options";
+import { platform } from "../platform";
+import { PrimaryButton, ProgressRing } from "../components/ui";
 
-const CATEGORY_LABELS: Record<Category, { title: string; emoji: string }> = {
-  stretch: { title: "Stretch", emoji: "🧘" },
-  strength: { title: "Strength", emoji: "💪" },
-  move: { title: "Move", emoji: "🚶" },
-  meditate: { title: "Meditate", emoji: "🌿" },
-};
+// Seconds the break must be on screen before Done / Skip unlock.
+const LOCKOUT_SECONDS = 10;
 
 // The demonstration frame. Renders produced media when a step has it, otherwise
 // a designed placeholder so the layout reads as finished today and simply gets
 // richer as visual content is added per movement.
-function MediaFrame({
-  media,
-  emoji,
-}: {
-  media?: string | null;
-  emoji: string;
-}) {
+function MediaFrame({ media, emoji }: { media?: string | null; emoji: string }) {
   const isVideo = !!media && /\.(mp4|webm|mov)$/i.test(media);
   return (
-    <div className="w-full max-w-lg aspect-video mb-8 rounded-2xl overflow-hidden border border-border bg-gradient-to-br from-surface to-bg flex items-center justify-center">
+    <div className="h-[26vh] min-h-[9rem] max-w-full aspect-video shrink-0 rounded-2xl overflow-hidden border border-border bg-gradient-to-br from-raised to-bg flex items-center justify-center">
       {media ? (
         isVideo ? (
           <video
@@ -56,32 +50,52 @@ function MediaFrame({
   );
 }
 
-export default function BreakOverlay() {
-  const { exerciseId } = useParams();
-  const [searchParams] = useSearchParams();
-  const categoryId = (exerciseId ?? "stretch") as Category;
-  const label = CATEGORY_LABELS[categoryId] ?? CATEGORY_LABELS.stretch;
+type Stage = "routine" | "confirm-skip" | "check-in";
 
+// The guided break itself. Host-agnostic: the desktop overlay window and the
+// inline web/mobile view both render this and differ only in `onFinish`.
+export function BreakScreen({
+  category,
+  durationSeconds,
+  onFinish,
+}: {
+  category: Category;
+  durationSeconds: number;
+  onFinish: (result: BreakResult) => void;
+}) {
+  const label = categoryInfo(category);
   const profile = useTimer((s) => s.profile);
-  const breakDuration = parseInt(searchParams.get("duration") ?? "300", 10);
 
   // Build the routine once at mount — we don't want it reshuffling on rerender.
   const [routine] = useState<BuiltRoutine>(() =>
-    buildRoutine(profile, categoryId, breakDuration),
+    buildRoutine(profile, category, durationSeconds),
+  );
+  const routineSeconds = useMemo(
+    () => routine.steps.reduce((sum, s) => sum + s.durationSeconds, 0),
+    [routine],
   );
 
-  const [secondsRemaining, setSecondsRemaining] = useState(breakDuration);
-  const [secondsOpen, setSecondsOpen] = useState(0);
+  const openedAt = useRef(Date.now());
+  const [elapsed, setElapsed] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
   const [stepRemaining, setStepRemaining] = useState(
     routine.steps[0]?.durationSeconds ?? 0,
   );
+  const [stage, setStage] = useState<Stage>("routine");
+  const finished = useRef(false);
 
+  const totalSteps = routine.steps.length;
+  const currentStep = routine.steps[stepIndex] ?? null;
+  const nextStep = routine.steps[stepIndex + 1] ?? null;
+  const canDismiss = elapsed >= LOCKOUT_SECONDS;
+  const overallRemaining = Math.max(0, durationSeconds - elapsed);
+
+  // Wall-clock based so a throttled or backgrounded webview can't drift.
   useEffect(() => {
-    const id = setInterval(() => {
-      setSecondsOpen((n) => n + 1);
-      setSecondsRemaining((n) => Math.max(0, n - 1));
-    }, 1000);
+    const id = setInterval(
+      () => setElapsed(Math.floor((Date.now() - openedAt.current) / 1000)),
+      500,
+    );
     return () => clearInterval(id);
   }, []);
 
@@ -91,8 +105,10 @@ export default function BreakOverlay() {
     setStepRemaining(step.durationSeconds);
     const start = Date.now();
     const id = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - start) / 1000);
-      const next = Math.max(0, step.durationSeconds - elapsed);
+      const next = Math.max(
+        0,
+        step.durationSeconds - Math.floor((Date.now() - start) / 1000),
+      );
       setStepRemaining(next);
       if (next <= 0) {
         clearInterval(id);
@@ -102,142 +118,214 @@ export default function BreakOverlay() {
     return () => clearInterval(id);
   }, [stepIndex, routine]);
 
+  const advance = () => setStepIndex((i) => Math.min(i + 1, totalSteps));
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") e.preventDefault();
+      if (e.key === "ArrowRight") advance();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [totalSteps]);
 
-  const totalSteps = routine.steps.length;
-  const allDone = stepIndex >= totalSteps;
-  const currentStep = routine.steps[stepIndex] ?? null;
-  const canDismiss = secondsOpen >= 10;
-  const isOvertime = secondsRemaining === 0;
-  const progressPct =
-    totalSteps === 0
-      ? 100
-      : allDone
-        ? 100
-        : Math.round((stepIndex / totalSteps) * 100);
-
-  const finishBreak = async (completed: boolean) => {
-    await invoke("finish_break", { completed }).catch(() => {});
+  const finish = (completed: boolean, feeling?: number) => {
+    if (finished.current) return; // double-click guard
+    finished.current = true;
+    const spent = Math.floor((Date.now() - openedAt.current) / 1000);
+    // Steps the user actually reached decide which body areas get credit.
+    const reached = routine.steps.slice(0, stepIndex + 1);
+    onFinish({
+      completed,
+      // Leaving the overlay open over lunch shouldn't log an hour of movement.
+      activeSeconds: Math.min(spent, Math.max(durationSeconds, routineSeconds)),
+      areas: [...new Set(reached.flatMap((s) => (s.area ? [s.area] : [])))],
+      feeling,
+    });
   };
 
-  const handleDone = () => {
-    if (!canDismiss) return;
-    finishBreak(true);
-  };
-
-  const handleSkip = () => {
-    if (!canDismiss) return;
-    const confirmed = confirm("Skip this break? It only takes a few minutes.");
-    if (confirmed) finishBreak(false);
-  };
-
-  const handleNextStep = () => {
-    if (allDone) return;
-    setStepIndex((i) => i + 1);
-  };
+  const lockedClass = "opacity-30 cursor-default";
 
   return (
-    <div className="fixed inset-0 bg-bg text-text flex flex-col items-center justify-center px-8 py-10">
-      <div className="text-5xl mb-3">{label.emoji}</div>
-      <div className="text-xs uppercase tracking-widest text-muted mb-2">
-        Break Time
-      </div>
-      <div className="flex items-baseline gap-2 mb-1">
-        <h1 className="text-3xl font-semibold">{label.title}</h1>
-        {routine.name && routine.name !== label.title && (
-          <span className="text-base text-muted">— {routine.name}</span>
+    <div className="fixed inset-0 app-bg text-text overflow-y-auto">
+      <div className="min-h-full flex flex-col items-center px-5 sm:px-8 py-6 pt-safe pb-safe">
+        {/* Header */}
+        <div className="w-full max-w-3xl flex items-center justify-between mb-4">
+          <div className="flex items-center gap-3">
+            <span className="text-3xl">{label.emoji}</span>
+            <div>
+              <div className="text-[10px] uppercase tracking-widest text-muted">
+                Break time
+              </div>
+              <div className="font-semibold leading-tight">
+                {routine.name || label.label}
+              </div>
+            </div>
+          </div>
+          <div
+            className={`text-sm font-mono tabular-nums ${
+              overallRemaining === 0 ? "text-good" : "text-muted"
+            }`}
+          >
+            {overallRemaining === 0 ? "Break complete ✓" : formatTime(overallRemaining)}
+          </div>
+        </div>
+
+        {/* One segment per step */}
+        {totalSteps > 0 && (
+          <div className="w-full max-w-3xl flex gap-1 mb-4" aria-hidden>
+            {routine.steps.map((_, i) => (
+              <div
+                key={i}
+                className={`h-1 flex-1 rounded-full transition-colors duration-500 ${
+                  i < stepIndex ? "bg-accent" : i === stepIndex ? "bg-accent/50" : "bg-raised"
+                }`}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Body */}
+        <div className="flex-1 w-full flex flex-col items-center justify-center gap-4">
+          {stage === "check-in" ? (
+            <div className="flex flex-col items-center text-center animate-fade-up">
+              <div className="text-3xl font-semibold mb-2">Nice work.</div>
+              <p className="text-muted mb-6">How does your body feel right now?</p>
+              <div className="flex gap-2 sm:gap-3">
+                {FEELINGS.map((f) => (
+                  <button
+                    key={f.value}
+                    onClick={() => finish(true, f.value)}
+                    className="flex flex-col items-center gap-1 w-16 py-3 rounded-2xl border border-border bg-surface hover:border-accent hover:bg-accent/10 transition"
+                  >
+                    <span className="text-3xl">{f.emoji}</span>
+                    <span className="text-[11px] text-muted">{f.label}</span>
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => finish(true)}
+                className="mt-6 text-xs text-muted hover:text-text"
+              >
+                Skip check-in
+              </button>
+            </div>
+          ) : totalSteps === 0 ? (
+            <div className="max-w-xl text-center">
+              <p className="text-lg mb-2">
+                No exercises match your profile for this category.
+              </p>
+              <p className="text-sm text-muted">
+                Stand up and move however feels good — then open the Profile tab
+                and broaden your skill level, workout space, or equipment.
+              </p>
+            </div>
+          ) : currentStep ? (
+            <>
+              <div className="text-xs text-muted">
+                Step {stepIndex + 1} of {totalSteps}
+              </div>
+              <h2 className="text-3xl sm:text-4xl font-medium text-center -mt-2">
+                {currentStep.name}
+              </h2>
+              <MediaFrame media={currentStep.media} emoji={label.emoji} />
+              <p className="max-w-2xl text-left text-base text-muted leading-relaxed">
+                {currentStep.instruction}
+              </p>
+              <div className="flex items-center gap-5">
+                <ProgressRing
+                  progress={1 - stepRemaining / currentStep.durationSeconds}
+                  size={88}
+                  stroke={6}
+                >
+                  <span className="text-xl font-mono tabular-nums">
+                    {stepRemaining >= 60 ? formatTime(stepRemaining) : `${stepRemaining}s`}
+                  </span>
+                </ProgressRing>
+                <button
+                  onClick={advance}
+                  className="text-left px-5 py-3 border border-border rounded-xl bg-surface hover:border-muted/60 transition"
+                >
+                  <div className="text-[10px] uppercase tracking-widest text-muted">
+                    {nextStep ? "Up next" : "Last one"}
+                  </div>
+                  <div className="text-sm">
+                    {nextStep ? nextStep.name : "Finish routine"} →
+                  </div>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="text-center">
+              <div className="text-3xl font-semibold mb-2">Routine complete</div>
+              <p className="text-muted">
+                Take a breath. When you're ready, hit Done to get back to it.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Footer actions */}
+        {stage !== "check-in" && (
+          <div className="flex flex-col items-center gap-2 mt-4 min-h-[6rem]">
+            {stage === "confirm-skip" ? (
+              <>
+                <div className="text-sm text-muted">
+                  Skip this break? It only takes a few minutes.
+                </div>
+                <div className="flex gap-3">
+                  <PrimaryButton onClick={() => setStage("routine")}>
+                    Keep going
+                  </PrimaryButton>
+                  <button
+                    onClick={() => finish(false)}
+                    className="px-5 py-3 rounded-xl border border-border text-muted hover:text-text"
+                  >
+                    Skip break
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <PrimaryButton
+                  onClick={() => canDismiss && setStage("check-in")}
+                  className={`px-12 text-lg ${canDismiss ? "" : lockedClass}`}
+                >
+                  {canDismiss ? "Done" : `Done in ${LOCKOUT_SECONDS - elapsed}s`}
+                </PrimaryButton>
+                <button
+                  onClick={() => canDismiss && setStage("confirm-skip")}
+                  className={`text-xs text-muted transition ${
+                    canDismiss ? "hover:text-text" : lockedClass
+                  }`}
+                >
+                  Skip
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
-
-      <div className="text-xs text-muted mb-4">
-        {totalSteps === 0
-          ? "No exercises matched your profile"
-          : allDone
-            ? "Routine complete"
-            : `Step ${stepIndex + 1} of ${totalSteps}`}
-      </div>
-      <div className="w-full max-w-xl h-1 bg-surface rounded-full mb-10 overflow-hidden">
-        <div
-          className="h-full bg-accent transition-all duration-500"
-          style={{ width: `${progressPct}%` }}
-        />
-      </div>
-
-      {totalSteps === 0 ? (
-        <div className="flex flex-col items-center mb-10 max-w-xl text-center">
-          <p className="text-lg text-muted mb-2">
-            Your current profile filtered out every available exercise.
-          </p>
-          <p className="text-sm text-muted">
-            Open Settings → Profile and broaden your skill level, workspace, or
-            equipment options.
-          </p>
-        </div>
-      ) : !allDone && currentStep ? (
-        <>
-          <h2 className="text-4xl font-medium mb-5 text-center">
-            {currentStep.name}
-          </h2>
-          <MediaFrame media={currentStep.media} emoji={label.emoji} />
-          <p className="max-w-2xl text-left text-base text-muted leading-relaxed mb-8 max-h-[28vh] overflow-y-auto">
-            {currentStep.instruction}
-          </p>
-          <div className="text-6xl font-mono tabular-nums mb-6">
-            {String(stepRemaining).padStart(2, "0")}s
-          </div>
-          <button
-            onClick={handleNextStep}
-            className="px-6 py-2 mb-10 border border-border rounded-lg text-sm text-text bg-surface hover:border-muted transition"
-          >
-            Next exercise →
-          </button>
-        </>
-      ) : (
-        <div className="flex flex-col items-center mb-10">
-          <div className="text-2xl mb-3">Nice work.</div>
-          <p className="max-w-xl text-center text-base text-muted">
-            Take a breath. When you're ready, hit Done to get back to it.
-          </p>
-        </div>
-      )}
-
-      <div className="flex flex-col items-center gap-3">
-        <div
-          className={`text-sm font-mono tabular-nums transition-colors ${
-            isOvertime ? "text-emerald-400 animate-pulse" : "text-muted"
-          }`}
-        >
-          Overall: {formatTime(secondsRemaining)}
-        </div>
-
-        <button
-          onClick={handleDone}
-          className={`px-10 py-4 font-semibold rounded-xl text-lg transition-all duration-500 ${
-            canDismiss
-              ? "bg-accent text-bg hover:opacity-90 cursor-pointer"
-              : "bg-accent/20 text-bg/40 cursor-default"
-          }`}
-        >
-          Done
-        </button>
-
-        <button
-          onClick={handleSkip}
-          className={`text-xs transition-all duration-500 ${
-            canDismiss
-              ? "text-muted hover:text-text cursor-pointer"
-              : "text-muted/30 cursor-default"
-          }`}
-        >
-          Skip
-        </button>
-      </div>
     </div>
+  );
+}
+
+// Desktop overlay window (opened by Rust at #/break/<category>?duration=<s>).
+// It runs in its own webview, so the result goes back to the main window as an
+// event rather than a direct store call.
+export function BreakWindow() {
+  const { exerciseId } = useParams();
+  const [searchParams] = useSearchParams();
+  const category = CATEGORY_IDS.includes(exerciseId as Category)
+    ? (exerciseId as Category)
+    : "stretch";
+  const parsed = parseInt(searchParams.get("duration") ?? "", 10);
+  const duration = Number.isFinite(parsed) && parsed > 0 ? parsed : 300;
+  return (
+    <BreakScreen
+      category={category}
+      durationSeconds={duration}
+      onFinish={platform.finishBreak}
+    />
   );
 }
