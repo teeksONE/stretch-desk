@@ -66,7 +66,8 @@ export default function Onboarding() {
   };
 
   return (
-    <div className="min-h-full app-bg text-text flex flex-col items-center justify-center px-5 py-8 pt-safe pb-safe">
+    <div className="min-h-full app-bg text-text flex flex-col pt-safe pb-safe">
+      <div className="flex-1 flex flex-col items-center justify-center px-5 py-8">
       <div className="w-full max-w-xl">
         <div className="flex items-center justify-between">
           <div className="flex gap-2">
@@ -177,6 +178,15 @@ export default function Onboarding() {
               : "Skip onboarding — I'll set this up later"}
           </button>
         </div>
+
+        {!returning && (
+          <p className="mt-8 text-center text-[11px] leading-relaxed text-muted/80">
+            Stretch Desk offers general movement guidance, not medical advice.
+            Stop if anything hurts, and check with a health professional first
+            if you have an injury or a medical condition.
+          </p>
+        )}
+      </div>
       </div>
     </div>
   );

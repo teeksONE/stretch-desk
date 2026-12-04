@@ -14,6 +14,7 @@ import {
 } from "../content/options";
 import { platform } from "../platform";
 import { PrimaryButton, ProgressRing } from "../components/ui";
+import { playChime } from "../features/timer/chime";
 
 // Seconds the break must be on screen before Done / Skip unlock.
 const LOCKOUT_SECONDS = 10;
@@ -118,6 +119,19 @@ export function BreakScreen({
     return () => clearInterval(id);
   }, [stepIndex, routine]);
 
+  // Phones dim and lock within seconds; hold the screen on for the break.
+  useEffect(() => {
+    platform.keepAwake(true);
+    return () => platform.keepAwake(false);
+  }, []);
+
+  // Cue each step change by sound and touch — eyes are often off the screen.
+  useEffect(() => {
+    if (stepIndex === 0) return;
+    playChime(stepIndex >= totalSteps ? 880 : 660);
+    platform.haptic();
+  }, [stepIndex, totalSteps]);
+
   const advance = () => setStepIndex((i) => Math.min(i + 1, totalSteps));
 
   useEffect(() => {
@@ -147,8 +161,8 @@ export function BreakScreen({
   const lockedClass = "opacity-30 cursor-default";
 
   return (
-    <div className="fixed inset-0 app-bg text-text overflow-y-auto">
-      <div className="min-h-full flex flex-col items-center px-5 sm:px-8 py-6 pt-safe pb-safe">
+    <div className="fixed inset-0 app-bg text-text overflow-y-auto pt-safe pb-safe">
+      <div className="min-h-full flex flex-col items-center px-5 sm:px-8 py-6">
         {/* Header */}
         <div className="w-full max-w-3xl flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">

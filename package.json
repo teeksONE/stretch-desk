@@ -10,9 +10,17 @@
     "tauri": "tauri",
     "dist": "tauri build --target universal-apple-darwin",
     "test": "vitest run",
-    "check": "tsc && vitest run"
+    "check": "tsc && vitest run",
+    "ios": "npm run build && cap sync ios",
+    "ios:open": "npm run ios && cap open ios"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/preferences": "^8.0.1",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-autostart": "^2.5.1",
     "react": "^19.1.0",
@@ -21,6 +29,7 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",

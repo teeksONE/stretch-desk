@@ -1,11 +1,17 @@
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
-import { platform } from "../../platform";
+import {
+  isNative,
+  nativeStorage,
+  platform,
+  resolveOverdue,
+} from "../../platform";
 import { playChime } from "./chime";
 import type { SkillLevel, UserBodyArea } from "../../content/library";
 import {
   CATEGORY_IDS,
   USER_AREAS,
+  categoryInfo,
   type Category,
   type Workspace,
 } from "../../content/options";
@@ -59,12 +65,6 @@ const MAX_HISTORY = 2000;
 const MAX_FRIENDS = 50;
 const MAX_BREAK_SECONDS = 2 * 60 * 60;
 
-// If the work timer is found this far past its deadline, the machine was
-// asleep (or the user was away with the lid shut). They've already had their
-// break from the screen, so start a fresh work interval instead of ambushing
-// them with an overlay the moment they sit back down.
-export const AWAY_THRESHOLD_SECONDS = 120;
-
 const SKILLS: SkillLevel[] = ["beginner", "intermediate", "advanced", "pro"];
 
 interface TimerState {
@@ -72,6 +72,8 @@ interface TimerState {
   endsAt: number | null; // wall-clock ms when the current work interval ends
   secondsRemaining: number;
   warned: boolean; // pre-break warning already shown this interval
+  // iOS only: notifications are off, so breaks can't reach a backgrounded app.
+  remindersBlocked: boolean;
 
   workDuration: number;
   breakDuration: number;
@@ -233,6 +235,32 @@ export function sanitizePersisted(
   return out;
 }
 
+// A saved blob that isn't valid JSON (truncated write, empty string) would make
+// the persist layer throw during startup and the app would never finish
+// loading. Treat it as "nothing saved" so the app starts fresh instead.
+export function parseableOrNull(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    JSON.parse(value);
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+function guarded(storage: StateStorage): StateStorage {
+  return {
+    ...storage,
+    getItem: async (key) => {
+      try {
+        return parseableOrNull(await storage.getItem(key));
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
 // localStorage can be missing (tests, some embedded webviews) or throw
 // (Safari private mode, quota). Fall back to memory so the app still runs.
 function safeStorage(): StateStorage {
@@ -247,7 +275,7 @@ function safeStorage(): StateStorage {
   return {
     getItem: (k) => {
       try {
-        return ls()?.getItem(k) ?? memory.get(k) ?? null;
+        return parseableOrNull(ls()?.getItem(k)) ?? memory.get(k) ?? null;
       } catch {
         return memory.get(k) ?? null;
       }
@@ -277,7 +305,12 @@ export const useTimer = create<TimerState>()(
       const beginBreak = () => {
         const { category, breakDuration } = get();
         set({ phase: "break", endsAt: null, secondsRemaining: 0, warned: false });
+        platform.cancelBreakReminder();
         platform.showBreak(category, breakDuration);
+      };
+      const goIdle = () => {
+        set({ phase: "idle", endsAt: null, secondsRemaining: 0, warned: false });
+        platform.cancelBreakReminder();
       };
 
       return {
@@ -285,6 +318,7 @@ export const useTimer = create<TimerState>()(
         endsAt: null,
         secondsRemaining: 0,
         warned: false,
+        remindersBlocked: false,
 
         workDuration: DEFAULT_WORK_SECONDS,
         breakDuration: DEFAULT_BREAK_SECONDS,
@@ -322,18 +356,22 @@ export const useTimer = create<TimerState>()(
         clearHistory: () => set({ history: [] }),
 
         start: (now = Date.now()) => {
-          const { workDuration, phase } = get();
+          const { workDuration, phase, category } = get();
           if (phase === "break") return; // a break is on screen — finish it first
+          const endsAt = now + workDuration * 1000;
           set({
             phase: "working",
-            endsAt: now + workDuration * 1000,
+            endsAt,
             secondsRemaining: workDuration,
             warned: false,
           });
+          platform
+            .scheduleBreakReminder(endsAt, categoryInfo(category).label)
+            .then((granted) => set({ remindersBlocked: !granted }));
         },
 
         stop: () => {
-          set({ phase: "idle", endsAt: null, secondsRemaining: 0, warned: false });
+          goIdle();
           platform.dismissBreak();
         },
 
@@ -381,11 +419,15 @@ export const useTimer = create<TimerState>()(
 
           const remaining = Math.ceil((endsAt - now) / 1000);
           if (remaining <= 0) {
-            if (now - endsAt > AWAY_THRESHOLD_SECONDS * 1000) {
+            const policy = resolveOverdue(
+              (now - endsAt) / 1000,
+              platform.isMobileLike,
+            );
+            if (policy === "break") beginBreak();
+            else if (policy === "idle") goIdle();
+            else {
               platform.closeWarning();
               get().start(now);
-            } else {
-              beginBreak();
             }
             return;
           }
@@ -411,7 +453,9 @@ export const useTimer = create<TimerState>()(
     {
       name: "stretch-desk:timer-v1",
       version: 3,
-      storage: createJSONStorage(safeStorage),
+      // Web/desktop storage stays synchronous (the desktop break window reads
+      // the profile at mount); the native one is async and guarded.
+      storage: createJSONStorage(() => (isNative ? guarded(nativeStorage) : safeStorage())),
       migrate: (persisted) => persisted as Partial<TimerState>,
       merge: (persisted, current) => ({
         ...current,

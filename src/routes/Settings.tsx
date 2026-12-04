@@ -127,7 +127,7 @@ export default function Settings() {
 
       <Section
         title="Your data"
-        hint="Everything is stored on this device. Resetting clears your break history, streak and check-ins — your profile and friends stay."
+        hint="Everything is stored on this device — no account, no tracking, nothing sent anywhere. Resetting clears your break history, streak and check-ins; your profile and friends stay."
       >
         {confirmReset ? (
           <div className="flex gap-2 flex-wrap items-center">
@@ -163,6 +163,11 @@ export default function Settings() {
         </p>
         <p className="text-xs text-muted mt-2 leading-relaxed">
           Coming in v2.0: video demonstrations for every movement.
+        </p>
+        <p className="text-xs text-muted mt-2 leading-relaxed">
+          Stretch Desk offers general movement guidance, not medical advice.
+          Stop if anything hurts, and check with a health professional first if
+          you have an injury or a medical condition.
         </p>
       </div>
     </Page>

@@ -75,7 +75,24 @@ The **routine builder** ([src/features/timer/routineBuilder.ts](src/features/tim
 
 Window lifecycle is coordinated from Rust ([src-tauri/src/lib.rs](src-tauri/src/lib.rs)): the break and warning webviews are summoned via `invoke` calls from the main webview's timer store, and dismissed via Tauri events back to main. The break overlay picks its target monitor based on the cursor's current position; the main window is hidden during a break and restored when the overlay closes.
 
-## Web & mobile
+## iOS app (primary distribution)
+
+Stretch Desk ships to the App Store as an iPhone/iPad app: the same web build wrapped in a native shell with [Capacitor](https://capacitorjs.com) (project in [ios/](ios/), config in [capacitor.config.ts](capacitor.config.ts)).
+
+```bash
+npm run ios                # build the web app and sync it into the Xcode project
+npm run ios:open           # …then open Xcode (Run ▶ for simulator/device, Product → Archive to upload)
+```
+
+What the native shell adds, all behind [src/platform.ts](src/platform.ts):
+
+- **Break reminders as local notifications.** iOS suspends timers in the background, so pressing Start schedules a notification for the end of the work interval. Tapping it opens straight into the break. Coming back within an hour of a missed reminder still starts the break; after that the timer just resets.
+- **Durable storage.** Settings, history and friends are saved to UserDefaults (`@capacitor/preferences`) rather than the webview's `localStorage`, which iOS can evict.
+- **Screen stays on during a break**, with a chime and haptic tap on each step change.
+
+Submission steps, listing copy and review notes are in [docs/app-store.md](docs/app-store.md).
+
+## Web & desktop
 
 Everything host-specific goes through [src/platform.ts](src/platform.ts). Outside Tauri the same code runs as a plain web app: the break takes over the page instead of opening an overlay window, the pre-break warning is an in-app banner, and desktop-only settings are hidden. `npm run build` produces an installable PWA in `dist/` (manifest, icons, offline service worker) — host it on any static host and "Add to Home Screen" on a phone. This is the cheapest route to a mobile offshoot; note that a phone browser suspends timers in the background, so on mobile the product is on-demand guided breaks ("Break now") plus tracking and friends, not a background scheduler. Scheduled reminders on mobile need the native build (Tauri 2 iOS/Android or similar) with local notifications.
 

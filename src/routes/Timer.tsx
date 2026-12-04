@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useTimer, formatTime } from "../features/timer/timerStore";
 import { computeStats } from "../features/timer/stats";
 import { CATEGORIES } from "../content/options";
-import { isTauri } from "../platform";
+import { isNative, isTauri } from "../platform";
 import { GhostButton, PrimaryButton, ProgressRing } from "../components/ui";
 
 export default function Timer() {
@@ -18,6 +18,7 @@ export default function Timer() {
   const start = useTimer((s) => s.start);
   const stop = useTimer((s) => s.stop);
   const startBreakNow = useTimer((s) => s.startBreakNow);
+  const remindersBlocked = useTimer((s) => s.remindersBlocked);
 
   const stats = computeStats(history);
   const working = phase === "working";
@@ -86,6 +87,14 @@ export default function Timer() {
           <GhostButton onClick={startBreakNow}>Break now</GhostButton>
         )}
       </div>
+
+      {isNative && working && remindersBlocked && (
+        <p className="max-w-xs text-center text-xs text-muted leading-relaxed">
+          Notifications are off, so your break will only start while Stretch
+          Desk is open. Turn them on in iPhone Settings → Notifications →
+          Stretch Desk to be reminded.
+        </p>
+      )}
 
       <Link
         to="/progress"

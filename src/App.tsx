@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTimer } from "./features/timer/timerStore";
 import { isTauri, platform } from "./platform";
 import { BreakScreen } from "./routes/BreakOverlay";
@@ -14,14 +14,23 @@ export function MainWindow() {
   const category = useTimer((s) => s.category);
   const breakDuration = useTimer((s) => s.breakDuration);
   const onboardingComplete = useTimer((s) => s.profile.onboardingComplete);
+  const startBreakNow = useTimer((s) => s.startBreakNow);
   const { pathname } = useLocation();
   const navigate = useNavigate();
 
+  // On iOS, saved data loads asynchronously. Render nothing until it has, or a
+  // returning user would flash through first-launch onboarding.
+  const [hydrated, setHydrated] = useState(() => useTimer.persist.hasHydrated());
   useEffect(() => {
-    if (!onboardingComplete && pathname !== "/onboarding") {
+    if (useTimer.persist.hasHydrated()) setHydrated(true);
+    return useTimer.persist.onFinishHydration(() => setHydrated(true));
+  }, []);
+
+  useEffect(() => {
+    if (hydrated && !onboardingComplete && pathname !== "/onboarding") {
       navigate("/onboarding", { replace: true });
     }
-  }, [onboardingComplete, pathname, navigate]);
+  }, [hydrated, onboardingComplete, pathname, navigate]);
 
   useEffect(() => {
     const run = () => tick();
@@ -37,6 +46,15 @@ export function MainWindow() {
   }, [tick]);
 
   useEffect(() => platform.onBreakFinished(endBreak), [endBreak]);
+
+  // Tapping the break notification goes straight into the break — including
+  // from a cold start, when there's no running timer left to trigger it.
+  useEffect(() => {
+    if (!hydrated) return;
+    return platform.onReminderTapped(startBreakNow);
+  }, [hydrated, startBreakNow]);
+
+  if (!hydrated) return <div className="h-full app-bg" />;
 
   // Web / mobile: no separate overlay window, so the break takes over this view.
   if (!isTauri && phase === "break") {
@@ -101,7 +119,8 @@ const TABS: { to: string; label: string; icon: ReactNode }[] = [
 export function Shell() {
   return (
     <div className="h-full flex flex-col app-bg">
-      <header className="flex items-center justify-between px-5 py-3 border-b border-border/70 pt-safe">
+      <header className="border-b border-border/70 pt-safe">
+        <div className="flex items-center justify-between px-5 py-3">
         <div className="flex items-center gap-2 font-semibold tracking-tight py-1">
           <span className="h-2.5 w-2.5 rounded-full bg-accent shadow-glow" />
           Stretch Desk
@@ -124,6 +143,7 @@ export function Shell() {
             </NavLink>
           ))}
         </nav>
+        </div>
       </header>
 
       <main className="flex-1 overflow-y-auto">

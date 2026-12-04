@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   AWAY_THRESHOLD_SECONDS,
+  MOBILE_GRACE_SECONDS,
+  resolveOverdue,
+} from "../src/platform";
+import {
   DEFAULT_PROFILE,
   formatTime,
   normalizeBreakResult,
+  parseableOrNull,
   sanitizePersisted,
   useTimer,
 } from "../src/features/timer/timerStore";
@@ -34,12 +39,25 @@ describe("work timer", () => {
     s().tick(T0 + 1500_000 + 4000);
     expect(s().phase).toBe("break");
   });
-  it("restarts instead of ambushing the user after sleep", () => {
+  it("desktop: restarts instead of ambushing the user after sleep", () => {
+    expect(resolveOverdue(5, false)).toBe("break");
+    expect(resolveOverdue(AWAY_THRESHOLD_SECONDS + 1, false)).toBe("restart");
+    expect(resolveOverdue(86_400, false)).toBe("restart");
+  });
+  it("phone: honours a break the notification promised, within the hour", () => {
+    expect(resolveOverdue(5, true)).toBe("break");
+    expect(resolveOverdue(20 * 60, true)).toBe("break");
+    expect(resolveOverdue(MOBILE_GRACE_SECONDS + 1, true)).toBe("idle");
+    // The test environment is not the desktop shell, so the store takes the
+    // phone path: back after 10 minutes → break; back after 3 hours → reset.
     s().start(T0);
-    const wake = T0 + 1500_000 + (AWAY_THRESHOLD_SECONDS + 600) * 1000;
-    s().tick(wake);
-    expect(s()).toMatchObject({ phase: "working", secondsRemaining: 1500, endsAt: wake + 1500_000 });
-    expect(s().history).toHaveLength(0);
+    s().tick(T0 + 1500_000 + 600_000);
+    expect(s().phase).toBe("break");
+    s().endBreak(false);
+    s().start(T0);
+    s().tick(T0 + 1500_000 + 3 * 3600_000);
+    expect(s()).toMatchObject({ phase: "idle", endsAt: null });
+    expect(s().history).toHaveLength(1);
   });
   it("recovers if the clock jumps backwards", () => {
     s().start(T0);
@@ -140,6 +158,13 @@ describe("normalizeBreakResult", () => {
     ).toEqual({ completed: false, activeSeconds: 0, areas: ["neck"] });
     expect(normalizeBreakResult({ activeSeconds: 1e9, feeling: 2.5 })).toEqual({ completed: true, activeSeconds: 7200 });
     expect(normalizeBreakResult({ activeSeconds: NaN, areas: "neck" })).toEqual({ completed: true });
+  });
+});
+
+describe("parseableOrNull", () => {
+  it("treats unreadable saved data as nothing saved", () => {
+    for (const bad of ["", null, undefined, "{", "{\"state\":", "undefined"]) expect(parseableOrNull(bad)).toBeNull();
+    expect(parseableOrNull('{"state":{},"version":3}')).toBe('{"state":{},"version":3}');
   });
 });
 

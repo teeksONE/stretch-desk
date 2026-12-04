@@ -10,7 +10,7 @@ import Profile from "./routes/Profile";
 import Warning from "./routes/Warning";
 import Onboarding from "./routes/Onboarding";
 import { BreakWindow } from "./routes/BreakOverlay";
-import { isTauri } from "./platform";
+import { isNative, isTauri } from "./platform";
 import "./index.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
@@ -37,9 +37,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   </React.StrictMode>,
 );
 
-// Offline support for the installed web app. The desktop build ships its
-// assets inside the bundle, so it never needs (or registers) a worker.
-if (!isTauri && import.meta.env.PROD && "serviceWorker" in navigator) {
+// Offline support for the installed web app. The iOS and desktop builds ship
+// their assets inside the bundle, so they never need (or register) a worker.
+if (!isTauri && !isNative && import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
