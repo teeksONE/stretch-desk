@@ -108,7 +108,7 @@ export default function Friends() {
   return (
     <Page>
       <Section
-        title="Leaderboard — last 7 days"
+        title="Leaderboard · 7 days"
         action={
           <div className="flex gap-1">
             {METRICS.map((m) => (
@@ -194,7 +194,7 @@ export default function Friends() {
           <textarea
             readOnly
             value={code}
-            rows={2}
+            rows={3}
             aria-label="Your share code"
             onFocus={(e) => e.currentTarget.select()}
             className="px-3 py-2 rounded-xl bg-bg border border-border text-xs font-mono text-muted break-all resize-none"

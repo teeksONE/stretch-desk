@@ -77,7 +77,7 @@ Window lifecycle is coordinated from Rust ([src-tauri/src/lib.rs](src-tauri/src/
 
 ## iOS app (primary distribution)
 
-Stretch Desk ships to the App Store as an iPhone/iPad app: the same web build wrapped in a native shell with [Capacitor](https://capacitorjs.com) (project in [ios/](ios/), config in [capacitor.config.ts](capacitor.config.ts)).
+Stretch Desk ships to the App Store as an iPhone app (iPad support is planned alongside video content): the same web build wrapped in a native shell with [Capacitor](https://capacitorjs.com) (project in [ios/](ios/), config in [capacitor.config.ts](capacitor.config.ts)).
 
 ```bash
 npm run ios                # build the web app and sync it into the Xcode project

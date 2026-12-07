@@ -156,7 +156,7 @@ export default function Settings() {
         <div className="text-sm font-medium">Stretch Desk</div>
         <div className="text-xs text-muted mt-0.5">Version {APP_VERSION}</div>
         <p className="text-xs text-muted mt-3 leading-relaxed">
-          Guided desk breaks built on a clinically-grounded library of stretch,
+          Guided desk breaks built on a hand-authored library of 258 stretch,
           strength, and movement routines — personalised to your profile.
           {isTauri &&
             " Closing the window keeps Stretch Desk running in the menu bar so your timer isn't interrupted."}
