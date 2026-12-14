@@ -61,7 +61,7 @@ Version and build numbers live in Xcode (App target → General). Bump the build
 
 `stretch,desk,break,posture,office,timer,mobility,back pain,neck,sitting,exercise,reminder,pomodoro`
 
-**Screenshots.** Ready to upload in `docs/app-store-screenshots/iphone-6.9/` (1320×2868, six). They use sample data and are rendered from the same web build the app ships; regenerate or replace with simulator captures (⌘S) if the UI changes.
+**Screenshots.** Ready to upload in `docs/app-store-screenshots/iphone-6.9/` (1320×2868, six). They use sample data and are rendered from the same web build the app ships; regenerate them with `scripts/app-store-screenshots.mjs` (instructions at the top of the file) if the UI changes.
 
 **Notes for the reviewer**
 
