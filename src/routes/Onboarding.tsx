@@ -181,7 +181,7 @@ export default function Onboarding() {
 
         {!returning && (
           <p className="mt-8 text-center text-[11px] leading-relaxed text-muted/80">
-            Stretch Desk offers general movement guidance, not medical advice.
+            StrongDesk offers general movement guidance, not medical advice.
             Stop if anything hurts, and check with a health professional first
             if you have an injury or a medical condition.
           </p>

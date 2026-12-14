@@ -1,13 +1,13 @@
-# Shipping Stretch Desk to the App Store
+# Shipping StrongDesk to the App Store
 
 The Xcode project in `ios/` builds and runs on the iPhone and iPad simulators. What remains needs your Apple account.
 
 ## 1. Before the first upload
 
 1. **Join the Apple Developer Program** (US$99/year) at developer.apple.com.
-2. **Name and bundle ID — blocked on a new name.** An unrelated app called "StretchDesk" (CodeGoblin Ltd, Health & Fitness, desk stretches with reminders) is already on the App Store, so this app needs a different name before it can be submitted. Once chosen, the name and bundle ID (currently the placeholder `com.stretchdesk.app`) must be updated everywhere before the first upload — the bundle ID can't be changed afterwards.
+2. **Name and bundle ID.** The app is **StrongDesk**, bundle ID `com.teeksone.strongdesk`. (It was renamed from "Stretch Desk" because an unrelated "StretchDesk" is already on the App Store.) A search of the US and Australian stores on 2026-12-08 found no app using the name, but only creating the app record in App Store Connect confirms it — do that early. The bundle ID can't be changed after the first upload.
 3. **Signing.** `npm run ios:open`, select the App target → Signing & Capabilities → tick "Automatically manage signing" and pick your team.
-4. **Host the privacy policy.** `public/privacy.html` is ready (update the app name in it after the rename) and needs publishing at a public URL (GitHub Pages is fine). App Store Connect requires the URL.
+4. **Host the privacy policy.** `public/privacy.html` is ready and needs publishing at a public URL (GitHub Pages is fine). App Store Connect requires the URL.
 5. **Test on a real iPhone** (plug in, pick it as the run target, press Run). Check the items in section 4 — the simulator can't prove them.
 
 ## 2. Upload
@@ -22,8 +22,8 @@ Version and build numbers live in Xcode (App target → General). Bump the build
 
 | Field | Suggested |
 |---|---|
-| Name | Stretch Desk |
-| Subtitle (30 chars) | Movement breaks for desk jobs |
+| Name | StrongDesk |
+| Subtitle (30 chars) | Stretch & strengthen at work |
 | Category | Health & Fitness (secondary: Productivity) |
 | Age rating | 4+ |
 | Price | Free |
@@ -32,13 +32,13 @@ Version and build numbers live in Xcode (App target → General). Bump the build
 
 **Promotional text**
 
-> Sitting all day takes a toll. Stretch Desk reminds you to move and guides you through a short routine built for your body, your space and your skill level.
+> Sitting all day takes a toll. StrongDesk reminds you to move and guides you through a short routine built for your body, your space and your skill level.
 
 **Description**
 
-> Stretch Desk is a break timer with a coach built in.
+> StrongDesk is a break timer with a coach built in.
 >
-> Set how long you want to work. When time's up, Stretch Desk walks you through a short guided routine — stretches, strength work, a walk, or a breathing reset — one timed step at a time.
+> Set how long you want to work. When time's up, StrongDesk walks you through a short guided routine — stretches, strength work, a walk, or a breathing reset — one timed step at a time.
 >
 > BUILT AROUND YOU
 > Tell it whether you're stuck in a chair or have room to move, how experienced you are, which areas bother you, and what equipment you have. Every routine is assembled from a library of 258 movements to fit those answers, so no two breaks are the same.
@@ -55,13 +55,13 @@ Version and build numbers live in Xcode (App target → General). Bump the build
 > PRIVATE BY DESIGN
 > No sign-up, no ads, no tracking. Everything stays on your phone.
 >
-> Stretch Desk offers general movement guidance, not medical advice.
+> StrongDesk offers general movement guidance, not medical advice.
 
 **Keywords (100 chars)**
 
 `stretch,desk,break,posture,office,timer,mobility,back pain,neck,sitting,exercise,reminder,pomodoro`
 
-**Screenshots.** Ready to upload in `docs/app-store-screenshots/iphone-6.9/` (1320×2868, six). They show the current name and need regenerating after the rename. They use sample data and are rendered from the same web build the app ships; regenerate or replace with simulator captures (⌘S) if the UI changes.
+**Screenshots.** Ready to upload in `docs/app-store-screenshots/iphone-6.9/` (1320×2868, six). They use sample data and are rendered from the same web build the app ships; regenerate or replace with simulator captures (⌘S) if the UI changes.
 
 **Notes for the reviewer**
 

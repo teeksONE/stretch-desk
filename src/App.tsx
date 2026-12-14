@@ -123,7 +123,7 @@ export function Shell() {
         <div className="flex items-center justify-between px-5 py-3">
         <div className="flex items-center gap-2 font-semibold tracking-tight py-1">
           <span className="h-2.5 w-2.5 rounded-full bg-accent shadow-glow" />
-          Stretch Desk
+          StrongDesk
         </div>
         <nav className="hidden sm:flex gap-1 text-sm">
           {TABS.map((t) => (

@@ -92,7 +92,7 @@ export default function Timer() {
         <p className="max-w-xs text-center text-xs text-muted leading-relaxed">
           Notifications are off, so your break will only start while Stretch
           Desk is open. Turn them on in iPhone Settings → Notifications →
-          Stretch Desk to be reminded.
+          StrongDesk to be reminded.
         </p>
       )}
 

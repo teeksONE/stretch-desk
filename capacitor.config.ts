@@ -2,8 +2,8 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 // Native iOS shell around the same web build (`dist/`) the desktop app uses.
 const config: CapacitorConfig = {
-  appId: "com.stretchdesk.app",
-  appName: "Stretch Desk",
+  appId: "com.teeksone.strongdesk",
+  appName: "StrongDesk",
   webDir: "dist",
   backgroundColor: "#0f1115",
   ios: {

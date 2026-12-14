@@ -1,4 +1,4 @@
-# Stretch Desk
+# StrongDesk
 
 A desk-break timer for macOS. Schedules work intervals, then takes over your screen with a guided routine — stretches, strength, movement, or meditation — so you actually take the break. Routines are personalised by an onboarding profile and built on the fly from an expert-tagged exercise library.
 
@@ -27,7 +27,7 @@ Tabs in nav order: **Profile · Timer · Progress · Friends · Settings** — a
 
   The **media frame** is the funded-content slot: each `RoutineStep` carries an optional `media` path resolved from [src/content/media.ts](src/content/media.ts) (keyed by movement name). When a step has produced media it renders the image/looping video; until then it shows a designed placeholder. Dropping in real content is a data edit to `media.ts`, no code change.
 
-- **Menu-bar tray** ([src-tauri/src/lib.rs](src-tauri/src/lib.rs)) — Stretch Desk lives in the macOS menu bar. Closing the main window hides it to the tray instead of quitting, so the work/break timer keeps running in the background. Left-click the tray icon to reopen; the tray menu offers Open / Quit.
+- **Menu-bar tray** ([src-tauri/src/lib.rs](src-tauri/src/lib.rs)) — StrongDesk lives in the macOS menu bar. Closing the main window hides it to the tray instead of quitting, so the work/break timer keeps running in the background. Left-click the tray icon to reopen; the tray menu offers Open / Quit.
 
 All settings, profile, history and friends persist via Zustand's `persist` middleware (`localStorage`, key `stretch-desk:timer-v1`, version 3). Whatever is in storage is validated field-by-field on every launch (`sanitizePersisted`), so an older or corrupted blob can never put the app in a state the UI can't represent. In-flight session state (phase, deadline) is deliberately not persisted — resuming a half-elapsed work cycle from yesterday would be wrong.
 
@@ -77,7 +77,7 @@ Window lifecycle is coordinated from Rust ([src-tauri/src/lib.rs](src-tauri/src/
 
 ## iOS app (primary distribution)
 
-Stretch Desk ships to the App Store as an iPhone app (iPad support is planned alongside video content): the same web build wrapped in a native shell with [Capacitor](https://capacitorjs.com) (project in [ios/](ios/), config in [capacitor.config.ts](capacitor.config.ts)).
+StrongDesk ships to the App Store as an iPhone app (iPad support is planned alongside video content): the same web build wrapped in a native shell with [Capacitor](https://capacitorjs.com) (project in [ios/](ios/), config in [capacitor.config.ts](capacitor.config.ts)).
 
 ```bash
 npm run ios                # build the web app and sync it into the Xcode project

@@ -120,7 +120,7 @@ describe("leaderboard", () => {
 describe("shareText", () => {
   it("pluralises and omits a zero streak", () => {
     expect(shareText(snap({ weekBreaks: 1, weekMinutes: 5, streak: 0 }))).toBe(
-      "This week on Stretch Desk: 1 movement break, 5 min moved.",
+      "This week on StrongDesk: 1 movement break, 5 min moved.",
     );
     expect(shareText(snap())).toContain("12 movement breaks, 58 min moved and I'm on a 3-day streak");
   });

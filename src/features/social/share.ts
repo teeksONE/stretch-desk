@@ -100,7 +100,7 @@ export function decodeSnapshot(input: string): DecodeResult {
   const code = input.replace(/\s+/g, "");
   if (!code) return bad("Paste a share code first.");
   if (!code.startsWith(SHARE_PREFIX))
-    return bad("That doesn't look like a Stretch Desk share code.");
+    return bad("That doesn't look like a StrongDesk share code.");
   if (code.length > 600) return bad("That code is too long to be valid.");
 
   let raw: unknown;
@@ -190,7 +190,7 @@ export function shareText(s: Snapshot): string {
   const streak =
     s.streak > 0 ? ` and I'm on a ${s.streak}-day streak` : "";
   return (
-    `This week on Stretch Desk: ${s.weekBreaks} movement break` +
+    `This week on StrongDesk: ${s.weekBreaks} movement break` +
     `${s.weekBreaks === 1 ? "" : "s"}, ${s.weekMinutes} min moved${streak}.`
   );
 }
