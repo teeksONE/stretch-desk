@@ -47,6 +47,26 @@ export interface BuiltRoutine {
   steps: RoutineStep[];
 }
 
+// Seconds of movement a break earns. Every step the user has moved past counts
+// in full — whether its timer ran out or they tapped "Up next" because they'd
+// finished the reps — and the step they're on counts for the time spent on it.
+// (Counting wall-clock time instead logged ~0 minutes for anyone who paced the
+// routine themselves.)
+export function creditedSeconds(
+  steps: readonly { durationSeconds: number }[],
+  stepIndex: number,
+  currentStepElapsed: number,
+): number {
+  const done = Math.max(0, Math.min(Math.floor(stepIndex) || 0, steps.length));
+  let total = 0;
+  for (let i = 0; i < done; i++) total += steps[i].durationSeconds;
+  const current = steps[done];
+  if (current && Number.isFinite(currentStepElapsed)) {
+    total += Math.min(current.durationSeconds, Math.max(0, currentStepElapsed));
+  }
+  return Math.round(total);
+}
+
 // `rng` is injectable so tests can make sampling deterministic.
 export function buildRoutine(
   profile: Profile,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { libraryEquipmentSatisfied as ok } from "../src/content/equipment";
 import { STRETCH_LIBRARY, STRENGTHEN_LIBRARY } from "../src/content/library";
-import { buildRoutine } from "../src/features/timer/routineBuilder";
+import { buildRoutine, creditedSeconds } from "../src/features/timer/routineBuilder";
 import { DEFAULT_PROFILE, type Profile } from "../src/features/timer/timerStore";
 import { USER_AREAS } from "../src/content/options";
 
@@ -145,5 +145,25 @@ describe("buildRoutine", () => {
     // overlay relies on this contract.
     const r = buildRoutine(DEFAULT_PROFILE, "stretch", 300);
     expect(Array.isArray(r.steps)).toBe(true);
+  });
+});
+
+describe("creditedSeconds", () => {
+  const steps = [30, 45, 60].map((durationSeconds) => ({ durationSeconds }));
+  it("credits every step moved past in full, however quickly it was advanced", () => {
+    expect(creditedSeconds(steps, 3, 0)).toBe(135);
+    expect(creditedSeconds(steps, 3, 999)).toBe(135);
+    expect(creditedSeconds(steps, 2, 0)).toBe(75);
+  });
+  it("credits the current step for the time spent on it, up to its length", () => {
+    expect(creditedSeconds(steps, 0, 12.4)).toBe(12);
+    expect(creditedSeconds(steps, 1, 20)).toBe(50);
+    expect(creditedSeconds(steps, 1, 500)).toBe(75);
+  });
+  it("is safe with odd inputs", () => {
+    expect(creditedSeconds([], 0, 40)).toBe(0);
+    expect(creditedSeconds(steps, -2, -5)).toBe(0);
+    expect(creditedSeconds(steps, 99, NaN)).toBe(135);
+    expect(creditedSeconds(steps, NaN, NaN)).toBe(0);
   });
 });

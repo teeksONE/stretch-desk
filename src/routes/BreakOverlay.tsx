@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   formatTime,
   useTimer,
   type BreakResult,
 } from "../features/timer/timerStore";
-import { buildRoutine, type BuiltRoutine } from "../features/timer/routineBuilder";
+import {
+  buildRoutine,
+  creditedSeconds,
+  type BuiltRoutine,
+} from "../features/timer/routineBuilder";
 import {
   CATEGORY_IDS,
   FEELINGS,
@@ -71,12 +75,9 @@ export function BreakScreen({
   const [routine] = useState<BuiltRoutine>(() =>
     buildRoutine(profile, category, durationSeconds),
   );
-  const routineSeconds = useMemo(
-    () => routine.steps.reduce((sum, s) => sum + s.durationSeconds, 0),
-    [routine],
-  );
 
   const openedAt = useRef(Date.now());
+  const stepStartedAt = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
   const [stepRemaining, setStepRemaining] = useState(
@@ -105,6 +106,7 @@ export function BreakScreen({
     if (!step) return;
     setStepRemaining(step.durationSeconds);
     const start = Date.now();
+    stepStartedAt.current = start;
     const id = setInterval(() => {
       const next = Math.max(
         0,
@@ -146,13 +148,22 @@ export function BreakScreen({
   const finish = (completed: boolean, feeling?: number) => {
     if (finished.current) return; // double-click guard
     finished.current = true;
-    const spent = Math.floor((Date.now() - openedAt.current) / 1000);
+    const now = Date.now();
     // Steps the user actually reached decide which body areas get credit.
     const reached = routine.steps.slice(0, stepIndex + 1);
     onFinish({
       completed,
-      // Leaving the overlay open over lunch shouldn't log an hour of movement.
-      activeSeconds: Math.min(spent, Math.max(durationSeconds, routineSeconds)),
+      // Credit comes from the steps worked through, so leaving the screen open
+      // over lunch can't log an hour of movement. With no steps to follow
+      // ("move however feels good"), fall back to time on screen.
+      activeSeconds:
+        totalSteps === 0
+          ? Math.min(Math.floor((now - openedAt.current) / 1000), durationSeconds)
+          : creditedSeconds(
+              routine.steps,
+              stepIndex,
+              (now - stepStartedAt.current) / 1000,
+            ),
       areas: [...new Set(reached.flatMap((s) => (s.area ? [s.area] : [])))],
       feeling,
     });
