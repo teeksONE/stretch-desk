@@ -86,7 +86,7 @@ describe("buildRoutine", () => {
     const byName = new Map(ALL.map((i) => [i.name, i]));
     for (const profile of profiles) {
       for (const category of ["stretch", "strength"] as const) {
-        for (const target of [300, 900]) {
+        for (const target of [60, 300, 900, 1800]) {
           const r = buildRoutine(profile, category, target, seeded(7));
           const tag = JSON.stringify({ profile, category, target });
           expect(r.steps.length, tag).toBeGreaterThan(0);

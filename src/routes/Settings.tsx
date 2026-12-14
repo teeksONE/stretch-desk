@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { useTimer } from "../features/timer/timerStore";
+import {
+  BREAK_MINUTES,
+  WORK_MINUTES,
+  useTimer,
+} from "../features/timer/timerStore";
 import { APP_VERSION } from "../version";
 import { isTauri } from "../platform";
 import { Chip, Page, Section } from "../components/ui";
+import { DurationSheet } from "../components/DurationSheet";
 
 const WORK_OPTIONS = [15, 25, 45, 60, 90];
 const BREAK_OPTIONS = [5, 7, 10, 15];
@@ -31,6 +36,9 @@ export default function Settings() {
 
   const [launchAtLogin, setLaunchAtLogin] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [editing, setEditing] = useState<"work" | "break" | null>(null);
+  const workMinutes = Math.round(workDuration / 60);
+  const breakMinutes = Math.round(breakDuration / 60);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -62,6 +70,12 @@ export default function Settings() {
               {m} min
             </Chip>
           ))}
+          <Chip
+            active={!WORK_OPTIONS.includes(workMinutes)}
+            onClick={() => setEditing("work")}
+          >
+            {WORK_OPTIONS.includes(workMinutes) ? "Custom…" : `${workMinutes} min ✎`}
+          </Chip>
         </div>
       </Section>
 
@@ -76,6 +90,12 @@ export default function Settings() {
               {m} min
             </Chip>
           ))}
+          <Chip
+            active={!BREAK_OPTIONS.includes(breakMinutes)}
+            onClick={() => setEditing("break")}
+          >
+            {BREAK_OPTIONS.includes(breakMinutes) ? "Custom…" : `${breakMinutes} min ✎`}
+          </Chip>
         </div>
       </Section>
 
@@ -151,6 +171,18 @@ export default function Settings() {
           </Chip>
         )}
       </Section>
+
+      {editing && (
+        <DurationSheet
+          title={editing === "work" ? "Work interval" : "Break length"}
+          minutes={editing === "work" ? workMinutes : breakMinutes}
+          {...(editing === "work" ? WORK_MINUTES : BREAK_MINUTES)}
+          onSave={(m) =>
+            editing === "work" ? setWorkDuration(m * 60) : setBreakDuration(m * 60)
+          }
+          onClose={() => setEditing(null)}
+        />
+      )}
 
       <div className="border-t border-border pt-6">
         <div className="text-sm font-medium">StrongDesk</div>

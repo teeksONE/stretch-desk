@@ -61,6 +61,13 @@ export const DEFAULT_PROFILE: Profile = {
 
 export const DEFAULT_WORK_SECONDS = 25 * 60;
 export const DEFAULT_BREAK_SECONDS = 5 * 60;
+// What the duration pickers offer, in minutes.
+export const WORK_MINUTES = { min: 1, max: 180 };
+export const BREAK_MINUTES = { min: 1, max: 30 };
+const clampMinutes = (seconds: number, r: { min: number; max: number }) =>
+  Number.isFinite(seconds)
+    ? Math.min(r.max, Math.max(r.min, Math.round(seconds / 60))) * 60
+    : r.min * 60;
 const MAX_HISTORY = 2000;
 const MAX_FRIENDS = 50;
 const MAX_BREAK_SECONDS = 2 * 60 * 60;
@@ -89,7 +96,7 @@ interface TimerState {
   displayName: string;
   friends: Snapshot[];
 
-  setWorkDuration: (s: number) => void;
+  setWorkDuration: (s: number, now?: number) => void;
   setBreakDuration: (s: number) => void;
   setCategory: (c: Category) => void;
   setWarningLeadTime: (s: number) => void;
@@ -334,8 +341,16 @@ export const useTimer = create<TimerState>()(
         displayName: "",
         friends: [],
 
-        setWorkDuration: (s) => set({ workDuration: s }),
-        setBreakDuration: (s) => set({ breakDuration: s }),
+        // Changing the interval mid-countdown restarts it at the new length,
+        // which also moves the scheduled reminder.
+        setWorkDuration: (s, now) => {
+          const workDuration = clampMinutes(s, WORK_MINUTES);
+          if (workDuration === get().workDuration) return;
+          set({ workDuration });
+          if (get().phase === "working") get().start(now);
+        },
+        setBreakDuration: (s) =>
+          set({ breakDuration: clampMinutes(s, BREAK_MINUTES) }),
         setCategory: (c) => set({ category: c }),
         setWarningLeadTime: (s) => set({ warningLeadTime: s }),
         setAutoStartNext: (on) => set({ autoStartNext: on }),

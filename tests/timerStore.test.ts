@@ -93,9 +93,30 @@ describe("work timer", () => {
   });
   it("applies a shortened work duration immediately", () => {
     s().start(T0);
-    s().setWorkDuration(900);
-    s().tick(T0 + 1000);
-    expect(s().secondsRemaining).toBe(900);
+    s().tick(T0 + 600_000);
+    s().setWorkDuration(900, T0 + 600_000);
+    expect(s()).toMatchObject({ phase: "working", secondsRemaining: 900, endsAt: T0 + 600_000 + 900_000 });
+  });
+  it("restarts the countdown when the interval is lengthened mid-countdown", () => {
+    s().start(T0);
+    s().setWorkDuration(23 * 60, T0 + 60_000);
+    expect(s()).toMatchObject({ workDuration: 1380, secondsRemaining: 1380, endsAt: T0 + 60_000 + 1_380_000 });
+  });
+  it("accepts any whole minute and clamps to the picker ranges", () => {
+    s().setWorkDuration(23 * 60);
+    expect(s()).toMatchObject({ workDuration: 1380, phase: "idle" });
+    s().setWorkDuration(10);
+    expect(s().workDuration).toBe(60);
+    s().setWorkDuration(99_999);
+    expect(s().workDuration).toBe(180 * 60);
+    s().setBreakDuration(0);
+    expect(s().breakDuration).toBe(60);
+    s().setBreakDuration(3 * 60 + 20);
+    expect(s().breakDuration).toBe(180);
+    s().setBreakDuration(1e9);
+    expect(s().breakDuration).toBe(30 * 60);
+    s().setBreakDuration(NaN);
+    expect(s().breakDuration).toBe(60);
   });
 });
 

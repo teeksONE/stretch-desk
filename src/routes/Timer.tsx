@@ -1,9 +1,16 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useTimer, formatTime } from "../features/timer/timerStore";
+import {
+  BREAK_MINUTES,
+  WORK_MINUTES,
+  formatTime,
+  useTimer,
+} from "../features/timer/timerStore";
 import { computeStats } from "../features/timer/stats";
 import { CATEGORIES } from "../content/options";
 import { isNative, isTauri } from "../platform";
 import { GhostButton, PrimaryButton, ProgressRing } from "../components/ui";
+import { DurationSheet } from "../components/DurationSheet";
 
 export default function Timer() {
   const phase = useTimer((s) => s.phase);
@@ -15,6 +22,9 @@ export default function Timer() {
   const dailyGoal = useTimer((s) => s.dailyGoal);
   const history = useTimer((s) => s.history);
   const setCategory = useTimer((s) => s.setCategory);
+  const setWorkDuration = useTimer((s) => s.setWorkDuration);
+  const setBreakDuration = useTimer((s) => s.setBreakDuration);
+  const [editing, setEditing] = useState<"work" | "break" | null>(null);
   const start = useTimer((s) => s.start);
   const stop = useTimer((s) => s.stop);
   const startBreakNow = useTimer((s) => s.startBreakNow);
@@ -45,11 +55,32 @@ export default function Timer() {
           {label}
         </div>
         <div className="text-6xl font-mono tabular-nums">{display}</div>
-        <div className="text-xs text-muted mt-2">
-          {Math.round(workDuration / 60)}m work · {Math.round(breakDuration / 60)}m
-          break
-        </div>
       </ProgressRing>
+
+      <div className="flex gap-2 -mt-2">
+        {(
+          [
+            ["work", "Work", workDuration],
+            ["break", "Break", breakDuration],
+          ] as const
+        ).map(([id, name, seconds]) => (
+          <button
+            key={id}
+            onClick={() => setEditing(id)}
+            disabled={phase === "break"}
+            aria-label={`${name} duration: ${Math.round(seconds / 60)} minutes. Tap to change.`}
+            className="flex items-baseline gap-1.5 px-4 py-2.5 rounded-full border border-border bg-surface text-sm transition hover:border-muted/60 active:scale-[0.98] disabled:opacity-40"
+          >
+            <span className="text-muted">{name}</span>
+            <span className="font-medium tabular-nums">
+              {Math.round(seconds / 60)}m
+            </span>
+            <span className="text-muted text-xs" aria-hidden>
+              ▾
+            </span>
+          </button>
+        ))}
+      </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full max-w-xl">
         {CATEGORIES.map((c) => {
@@ -115,6 +146,31 @@ export default function Timer() {
           {stats.currentStreak > 0 && ` · 🔥 ${stats.currentStreak}-day streak`}
         </span>
       </Link>
+
+      {editing === "work" && (
+        <DurationSheet
+          title="Work interval"
+          hint={
+            working
+              ? "How long you work before a break. Changing it restarts the current countdown."
+              : "How long you work before a break."
+          }
+          minutes={workDuration / 60}
+          {...WORK_MINUTES}
+          onSave={(m) => setWorkDuration(m * 60)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing === "break" && (
+        <DurationSheet
+          title="Break length"
+          hint="How long each guided routine runs."
+          minutes={breakDuration / 60}
+          {...BREAK_MINUTES}
+          onSave={(m) => setBreakDuration(m * 60)}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }

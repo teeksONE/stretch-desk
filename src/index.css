@@ -64,6 +64,10 @@ textarea {
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom);
   }
+  /* Bottom sheets: clear the home indicator, but never sit flush. */
+  .pb-safe-sheet {
+    padding-bottom: max(1.5rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
