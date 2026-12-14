@@ -77,7 +77,8 @@ export function DurationSheet({
               }}
               onBlur={() => setText(String(value))}
               onFocus={(e) => e.target.select()}
-              className="w-24 bg-transparent text-center text-5xl font-mono tabular-nums outline-none border-b border-border focus:border-accent"
+              // `big-input` opts out of the global 16px rule for form fields.
+              className="big-input w-28 bg-transparent text-center text-5xl font-mono tabular-nums outline-none border-b border-border focus:border-accent"
             />
             <span className="text-sm text-muted">min</span>
           </label>

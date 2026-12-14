@@ -26,7 +26,7 @@ textarea {
 
 /* iOS zooms the page when a focused field's text is under 16px. */
 @media (max-width: 639px) {
-  input,
+  input:not(.big-input),
   textarea {
     font-size: 16px !important;
   }
