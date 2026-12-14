@@ -7,7 +7,7 @@ The Xcode project in `ios/` builds and runs on the iPhone and iPad simulators. W
 1. **Join the Apple Developer Program** (US$99/year) at developer.apple.com.
 2. **Name and bundle ID.** The app is **StrongDesk**, bundle ID `com.teeksone.strongdesk`. (It was renamed from "Stretch Desk" because an unrelated "StretchDesk" is already on the App Store.) A search of the US and Australian stores on 2026-12-08 found no app using the name, but only creating the app record in App Store Connect confirms it — do that early. The bundle ID can't be changed after the first upload.
 3. **Signing.** `npm run ios:open`, select the App target → Signing & Capabilities → tick "Automatically manage signing" and pick your team.
-4. **Host the privacy policy.** `public/privacy.html` is ready and needs publishing at a public URL (GitHub Pages is fine). App Store Connect requires the URL.
+4. **Privacy and support pages — live.** Privacy policy: https://teeksone.github.io/stretch-desk/privacy.html · Support: https://teeksone.github.io/stretch-desk/support.html. They are served by GitHub Pages from the `gh-pages` branch; after editing `public/privacy.html`, copy it to that branch to update the live page.
 5. **Test on a real iPhone** (plug in, pick it as the run target, press Run). Check the items in section 4 — the simulator can't prove them.
 
 ## 2. Upload
