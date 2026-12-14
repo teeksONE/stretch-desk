@@ -189,7 +189,8 @@ export function sanitizePersisted(
         ? (r.skillLevel as SkillLevel)
         : DEFAULT_PROFILE.skillLevel,
       workspace: r.workspace === "seated" ? "seated" : "standing-ok",
-      canLieDown: r.canLieDown === true,
+      // "Seated only" and floor work are mutually exclusive in the UI.
+      canLieDown: r.canLieDown === true && r.workspace !== "seated",
       equipment: Array.isArray(r.equipment)
         ? [...new Set(r.equipment.filter((e) => typeof e === "string"))]
         : [],

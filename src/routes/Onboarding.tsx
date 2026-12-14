@@ -1,8 +1,14 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useTimer, type Workspace } from "../features/timer/timerStore";
+import { useTimer } from "../features/timer/timerStore";
 import type { SkillLevel, UserBodyArea } from "../content/library";
-import { SKILL_OPTIONS, WORKSPACE_OPTIONS } from "../content/options";
+import {
+  SKILL_OPTIONS,
+  SPACE_OPTIONS,
+  spaceInfo,
+  spaceOf,
+  type Space,
+} from "../content/options";
 import {
   AreaPicker,
   EquipmentPicker,
@@ -13,17 +19,18 @@ import {
 
 const STEPS = [
   {
-    title: "Tell us about your workout space",
-    blurb: "This decides whether breaks include standing or floor-based moves.",
+    title: "Where will you work out?",
+    blurb:
+      "Help us build customised breaks that suit your workspace and environment.",
   },
   {
     title: "How comfortable are you with movement?",
     blurb: "Higher skill unlocks more advanced exercises. You can change this later.",
   },
   {
-    title: "Which areas would you like to focus on?",
+    title: "Where do you want to focus?",
     blurb:
-      "Pick any that bother you or that you'd like to spend more time on. Breaks will prioritise these and round out with full-body work.",
+      "Pick the areas you'd like to pay more attention to — or choose Full Body if you're not sure or want balanced sessions.",
   },
   {
     title: "Got any of these handy?",
@@ -31,23 +38,26 @@ const STEPS = [
   },
 ];
 
+// Shown once, before Step 1, on a first launch.
+const INTRO = -1;
+
 export default function Onboarding() {
   const navigate = useNavigate();
   const profile = useTimer((s) => s.profile);
   const updateProfile = useTimer((s) => s.updateProfile);
 
   // Edits stay local until "Get started", so backing out changes nothing.
-  const [step, setStep] = useState(0);
-  const [workspace, setWorkspace] = useState<Workspace>(profile.workspace);
-  const [canLieDown, setCanLieDown] = useState(profile.canLieDown);
+  const returning = profile.onboardingComplete;
+  const [step, setStep] = useState(returning ? 0 : INTRO);
+  const [space, setSpace] = useState<Space>(spaceOf(profile));
   const [skill, setSkill] = useState<SkillLevel>(profile.skillLevel);
   const [areas, setAreas] = useState<UserBodyArea[]>(profile.areasOfFocus);
   const [equipment, setEquipment] = useState<string[]>(profile.equipment);
 
   const last = step === STEPS.length - 1;
-  const returning = profile.onboardingComplete;
 
   const finish = () => {
+    const { workspace, canLieDown } = spaceInfo(space);
     updateProfile({
       workspace,
       canLieDown,
@@ -69,6 +79,38 @@ export default function Onboarding() {
     <div className="min-h-full app-bg text-text flex flex-col pt-safe pb-safe">
       <div className="flex-1 flex flex-col items-center justify-center px-5 py-8">
       <div className="w-full max-w-xl">
+        {step === INTRO ? (
+          <div className="animate-fade-up">
+            <div className="flex items-center gap-2 font-semibold tracking-tight mb-8">
+              <span className="h-2.5 w-2.5 rounded-full bg-accent shadow-glow" />
+              StrongDesk
+            </div>
+            <h1 className="text-3xl font-semibold leading-tight mb-5">
+              Four principles for a working body and mind.
+            </h1>
+            <p className="text-muted leading-relaxed mb-4">
+              Prolonged sitting takes a toll — tight hips, weak glutes, a stiff
+              upper back, a scattered mind. StrongDesk is built around four
+              principles that counter it:{" "}
+              <span className="text-text font-medium">
+                Stretch, Strengthen, Move, Meditate
+              </span>
+              . Bodies need to move well. Minds need to function well. We think
+              working on both leads to a healthier, happier day at the desk.
+            </p>
+            <p className="text-muted leading-relaxed">
+              Set your work interval, pick your break length, choose how you
+              want to spend it. Fully customisable, built around you.
+            </p>
+            <PrimaryButton
+              onClick={() => setStep(0)}
+              className="mt-10 w-full sm:w-auto sm:px-12"
+            >
+              Continue
+            </PrimaryButton>
+          </div>
+        ) : (
+        <>
         <div className="flex items-center justify-between">
           <div className="flex gap-2">
             {STEPS.map((_, i) => (
@@ -91,23 +133,15 @@ export default function Onboarding() {
 
           {step === 0 && (
             <div className="flex flex-col gap-3">
-              {WORKSPACE_OPTIONS.map((w) => (
+              {SPACE_OPTIONS.map((o) => (
                 <OptionCard
-                  key={w.id}
-                  label={w.label}
-                  blurb={w.blurb}
-                  active={workspace === w.id}
-                  onClick={() => setWorkspace(w.id)}
+                  key={o.id}
+                  label={o.label}
+                  blurb={o.blurb}
+                  active={space === o.id}
+                  onClick={() => setSpace(o.id)}
                 />
               ))}
-              <div className="mt-2">
-                <OptionCard
-                  label="I can lie on the floor at my workspace"
-                  blurb="Unlocks floor-based exercises. Leave off and we'll skip anything that needs lying down."
-                  active={canLieDown}
-                  onClick={() => setCanLieDown((v) => !v)}
-                />
-              </div>
             </div>
           )}
 
@@ -130,12 +164,8 @@ export default function Onboarding() {
               <AreaPicker
                 selected={areas}
                 onToggle={(a) => setAreas((prev) => toggleIn(prev, a))}
+                onClear={() => setAreas([])}
               />
-              {areas.length === 0 && (
-                <p className="text-xs text-muted mt-4">
-                  Nothing selected means full-body — that's a fine default.
-                </p>
-              )}
             </>
           )}
 
@@ -156,7 +186,7 @@ export default function Onboarding() {
         </div>
 
         <div className="mt-10 flex items-center justify-between">
-          {step > 0 ? (
+          {step > 0 || !returning ? (
             <button
               onClick={() => setStep((s) => s - 1)}
               className="px-4 py-2 text-sm text-muted hover:text-text"
@@ -170,6 +200,8 @@ export default function Onboarding() {
             {last ? (returning ? "Save profile" : "Get started") : "Next →"}
           </PrimaryButton>
         </div>
+        </>
+        )}
 
         <div className="mt-6 text-center">
           <button onClick={skip} className="text-xs text-muted hover:text-text">

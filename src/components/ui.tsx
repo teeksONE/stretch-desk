@@ -208,12 +208,18 @@ export function ProgressRing({
 export function AreaPicker({
   selected,
   onToggle,
+  onClear,
 }: {
   selected: UserBodyArea[];
   onToggle: (a: UserBodyArea) => void;
+  onClear: () => void;
 }) {
   return (
     <div className="flex flex-wrap gap-2">
+      {/* No specific areas selected is what "Full Body" means. */}
+      <Chip active={selected.length === 0} onClick={onClear}>
+        Full Body
+      </Chip>
       {USER_AREAS.map((a) => (
         <Chip key={a} active={selected.includes(a)} onClick={() => onToggle(a)}>
           {USER_AREA_LABELS[a]}

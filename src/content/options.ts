@@ -46,22 +46,48 @@ export const SKILL_OPTIONS: { id: SkillLevel; label: string; blurb: string }[] =
     },
   ];
 
-export const WORKSPACE_OPTIONS: {
-  id: Workspace;
+// The three workout-space choices shown to the user. Each maps onto the two
+// profile fields the routine builder filters on.
+export type Space = "seated" | "standing" | "dedicated";
+
+export const SPACE_OPTIONS: {
+  id: Space;
   label: string;
   blurb: string;
+  workspace: Workspace;
+  canLieDown: boolean;
 }[] = [
   {
     id: "seated",
     label: "Seated only",
-    blurb: "I want exercises I can do without leaving my chair.",
+    blurb: "I can only work out in my chair.",
+    workspace: "seated",
+    canLieDown: false,
   },
   {
-    id: "standing-ok",
-    label: "I can stand and move",
-    blurb: "I have room to stand and walk around at my workspace.",
+    id: "standing",
+    label: "I can stand & move",
+    blurb: "I can stand at my desk and move a little.",
+    workspace: "standing-ok",
+    canLieDown: false,
+  },
+  {
+    id: "dedicated",
+    label: "I have a dedicated workout space",
+    blurb: "Unlocks seated, standing, and floor-based movements.",
+    workspace: "standing-ok",
+    canLieDown: true,
   },
 ];
+
+export function spaceOf(p: { workspace: Workspace; canLieDown: boolean }): Space {
+  if (p.workspace === "seated") return "seated";
+  return p.canLieDown ? "dedicated" : "standing";
+}
+
+export function spaceInfo(id: Space) {
+  return SPACE_OPTIONS.find((o) => o.id === id) ?? SPACE_OPTIONS[1];
+}
 
 // Display order for body areas (head to toe).
 export const USER_AREAS: UserBodyArea[] = [

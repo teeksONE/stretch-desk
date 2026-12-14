@@ -4,6 +4,7 @@ import {
   MOBILE_GRACE_SECONDS,
   resolveOverdue,
 } from "../src/platform";
+import { SPACE_OPTIONS, spaceOf } from "../src/content/options";
 import {
   DEFAULT_PROFILE,
   formatTime,
@@ -186,6 +187,11 @@ describe("sanitizePersisted", () => {
     expect(out).toMatchObject(old);
     expect(out.uid).toBeUndefined(); // keeps the freshly generated one
   });
+  it("never keeps floor work on for a seated-only profile", () => {
+    const p = (workspace: string) => sanitizePersisted({ profile: { workspace, canLieDown: true } }).profile;
+    expect(p("seated")).toMatchObject({ workspace: "seated", canLieDown: false });
+    expect(p("standing-ok")).toMatchObject({ workspace: "standing-ok", canLieDown: true });
+  });
   it("drops invalid values field by field", () => {
     const out = sanitizePersisted({
       category: "nap", warningLeadTime: -4, dailyGoal: 0.5, autoStartNext: "yes",
@@ -225,5 +231,12 @@ describe("formatTime", () => {
     expect(formatTime(-5)).toBe("00:00");
     expect(formatTime(NaN)).toBe("00:00");
     expect(formatTime(59.9)).toBe("00:59");
+  });
+});
+
+describe("workout space options", () => {
+  it("round-trips each option through the profile fields", () => {
+    for (const o of SPACE_OPTIONS) expect(spaceOf(o)).toBe(o.id);
+    expect(spaceOf(DEFAULT_PROFILE)).toBe("standing");
   });
 });

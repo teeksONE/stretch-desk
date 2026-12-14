@@ -1,9 +1,8 @@
 import { Link } from "react-router-dom";
 import { useTimer } from "../features/timer/timerStore";
-import { SKILL_OPTIONS, WORKSPACE_OPTIONS } from "../content/options";
+import { SKILL_OPTIONS, SPACE_OPTIONS, spaceOf } from "../content/options";
 import {
   AreaPicker,
-  Chip,
   EquipmentPicker,
   OptionCard,
   Page,
@@ -32,26 +31,19 @@ export default function Profile() {
         </Link>
       </div>
 
-      <Section
-        title="Workout space"
-        hint="Floor exercises are skipped unless lying down is on."
-      >
-        <div className="flex gap-2 flex-wrap">
-          {WORKSPACE_OPTIONS.map((w) => (
-            <Chip
-              key={w.id}
-              active={profile.workspace === w.id}
-              onClick={() => updateProfile({ workspace: w.id })}
-            >
-              {w.label}
-            </Chip>
+      <Section title="Workout space">
+        <div className="flex flex-col gap-2">
+          {SPACE_OPTIONS.map((o) => (
+            <OptionCard
+              key={o.id}
+              label={o.label}
+              blurb={o.blurb}
+              active={spaceOf(profile) === o.id}
+              onClick={() =>
+                updateProfile({ workspace: o.workspace, canLieDown: o.canLieDown })
+              }
+            />
           ))}
-          <Chip
-            active={profile.canLieDown}
-            onClick={() => updateProfile({ canLieDown: !profile.canLieDown })}
-          >
-            {profile.canLieDown ? "✓ " : ""}I can lie on the floor
-          </Chip>
         </div>
       </Section>
 
@@ -73,7 +65,7 @@ export default function Profile() {
         title="Areas of focus"
         hint={
           profile.areasOfFocus.length === 0
-            ? "No focus selected — full-body content will be served."
+            ? "Full Body gives balanced sessions across every area."
             : "Breaks prioritise these and round out with full-body work."
         }
       >
@@ -82,6 +74,7 @@ export default function Profile() {
           onToggle={(a) =>
             updateProfile({ areasOfFocus: toggleIn(profile.areasOfFocus, a) })
           }
+          onClear={() => updateProfile({ areasOfFocus: [] })}
         />
       </Section>
 
